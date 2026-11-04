@@ -2,9 +2,9 @@
 type: "Index"
 title: "Methods"
 description: "Index of methods research documents."
-timestamp: "2026-10-29T17:28:03Z"
+timestamp: "2026-11-04T23:02:13Z"
 ---
 
 # Methods
 
-No entries yet.
+- [Washer Object Detection Pipeline](./washer_object_detection.md) — Computer vision pipeline for detecting, segmenting, extracting geometric properties, quantizing colors, and deduplicating washer candidates on the game board.
