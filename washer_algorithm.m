@@ -1,11 +1,11 @@
-function result = solve_washer_puzzle(configFile, verbosity, opts)
-% SOLVE_WASHER_PUZZLE Solves the circular washer rearrangement puzzle.
+function result = washer_algorithm(configFile, verbosity, opts)
+% WASHER_ALGORITHM Solves the circular washer rearrangement puzzle.
 %
 % Syntax:
-%   result = solve_washer_puzzle()
-%   result = solve_washer_puzzle(configFile)
-%   result = solve_washer_puzzle(configFile, verbosity)
-%   result = solve_washer_puzzle(configFile, verbosity, opts)
+%   result = washer_algorithm()
+%   result = washer_algorithm(configFile)
+%   result = washer_algorithm(configFile, verbosity)
+%   result = washer_algorithm(configFile, verbosity, opts)
 %
 % Inputs:
 %   configFile - Path to JSON configuration file (default: 'config_template.json')
@@ -32,7 +32,7 @@ end
 
 verbosity = upper(string(verbosity));
 if ~ismember(verbosity, ["LOW", "MEDIUM", "HIGH"])
-    error('solve_washer_puzzle:InvalidVerbosity', ...
+    error('washer_algorithm:InvalidVerbosity', ...
         'Verbosity must be ''LOW'', ''MEDIUM'', or ''HIGH''.');
 end
 
@@ -87,7 +87,7 @@ end
 if isfield(opts, 'reference_washer') && ~isempty(opts.reference_washer)
     ref_washer = lower(strtrim(opts.reference_washer));
     if ~isfield(scores, ref_washer)
-        error('solve_washer_puzzle:InvalidReference', ...
+        error('washer_algorithm:InvalidReference', ...
             'Specified reference washer ''%s'' not found in initial board.', ref_washer);
     end
     ref_score = scores.(ref_washer);
@@ -246,7 +246,7 @@ while true
     % Select candidate with minimum total cost
     valid_indices = find([candidate_evals.total_cost] < Inf);
     if isempty(valid_indices)
-        error('solve_washer_puzzle:NoValidMoves', 'No valid moves found to progress.');
+        error('washer_algorithm:NoValidMoves', 'No valid moves found to progress.');
     end
 
     % Multi-tier tie breaking:
@@ -362,7 +362,7 @@ function [initial_config, final_config, config_name] = parse_config(configFile)
 if ischar(configFile) || isstring(configFile)
     config_name = char(configFile);
     if ~exist(config_name, 'file')
-        error('solve_washer_puzzle:FileNotFound', 'Config file ''%s'' not found.', config_name);
+        error('washer_algorithm:FileNotFound', 'Config file ''%s'' not found.', config_name);
     end
     raw = fileread(config_name);
     data = jsondecode(raw);
@@ -370,11 +370,11 @@ elseif isstruct(configFile)
     config_name = 'in-memory-struct';
     data = configFile;
 else
-    error('solve_washer_puzzle:InvalidConfig', 'Config must be a file path or struct.');
+    error('washer_algorithm:InvalidConfig', 'Config must be a file path or struct.');
 end
 
 if ~isfield(data, 'initial_position') || ~isfield(data, 'final_position')
-    error('solve_washer_puzzle:InvalidConfigFormat', ...
+    error('washer_algorithm:InvalidConfigFormat', ...
         'Config must contain ''initial_position'' and ''final_position''.');
 end
 

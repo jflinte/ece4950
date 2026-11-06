@@ -1,5 +1,5 @@
-function test_washer_puzzle()
-% TEST_WASHER_PUZZLE Automated unit and integration test suite for solve_washer_puzzle.
+function test_washer_algorithm()
+% TEST_WASHER_ALGORITHM Automated unit and integration test suite for washer_algorithm.
 %
 % Runs comprehensive checks ensuring:
 % 1. Fidelity to README.md scoring, Table 1, and intermediate states 1-5.
@@ -9,7 +9,7 @@ function test_washer_puzzle()
 % 5. Error handling for invalid parameters.
 
     fprintf('====================================================\n');
-    fprintf('  RUNNING WASHER PUZZLE SOLVER TEST SUITE\n');
+    fprintf('  RUNNING WASHER ALGORITHM TEST SUITE\n');
     fprintf('====================================================\n\n');
 
     tests_run = 0;
@@ -19,7 +19,7 @@ function test_washer_puzzle()
     tests_run = tests_run + 1;
     fprintf('[Test %d] Testing config_template.json with README requirements...\n', tests_run);
     
-    res = solve_washer_puzzle('config_template.json', 'HIGH');
+    res = washer_algorithm('config_template.json', 'HIGH');
     
     % Verify timing
     assert(res.solve_time_seconds > 0, 'Solve time should be greater than 0.');
@@ -91,15 +91,15 @@ function test_washer_puzzle()
     fprintf('[Test %d] Testing verbosity modes (LOW, MEDIUM, HIGH)...\n', tests_run);
     
     % Test LOW
-    res_low = solve_washer_puzzle('config_template.json', 'LOW');
+    res_low = washer_algorithm('config_template.json', 'LOW');
     assert(res_low.is_solved, 'LOW verbosity solve failed.');
     
     % Test MEDIUM
-    res_med = solve_washer_puzzle('config_template.json', 'MEDIUM');
+    res_med = washer_algorithm('config_template.json', 'MEDIUM');
     assert(res_med.is_solved, 'MEDIUM verbosity solve failed.');
     
     % Case-insensitive verbosity
-    res_case = solve_washer_puzzle('config_template.json', 'low');
+    res_case = washer_algorithm('config_template.json', 'low');
     assert(strcmp(res_case.verbosity, 'LOW'), 'Verbosity should be normalized to uppercase.');
     
     tests_passed = tests_passed + 1;
@@ -116,7 +116,7 @@ function test_washer_puzzle()
     cfg_solved.final_position = struct('x0', 'blue', 'x60', 'green', 'x120', 'black', ...
                                        'x180', 'red', 'x240', 'empty', 'x300', 'yellow');
     
-    res_already = solve_washer_puzzle(cfg_solved, 'LOW');
+    res_already = washer_algorithm(cfg_solved, 'LOW');
     assert(res_already.is_solved == true, 'Already-solved board should be solved.');
     assert(res_already.total_steps == 0, 'Already-solved board should require 0 steps.');
     assert(res_already.total_cost == 0, 'Already-solved board should have 0 total cost.');
@@ -130,7 +130,7 @@ function test_washer_puzzle()
     fprintf('[Test %d] Testing custom reference washer override...\n', tests_run);
     
     opts = struct('reference_washer', 'blue');
-    res_custom = solve_washer_puzzle('config_template.json', 'LOW', opts);
+    res_custom = washer_algorithm('config_template.json', 'LOW', opts);
     assert(strcmp(res_custom.reference_washer, 'blue'), 'Reference washer should be blue.');
     assert(res_custom.is_solved == true, 'Puzzle should be solved with custom reference.');
     
@@ -144,9 +144,9 @@ function test_washer_puzzle()
     % Non-existent file
     err_caught = false;
     try
-        solve_washer_puzzle('non_existent_file.json');
+        washer_algorithm('non_existent_file.json');
     catch ME
-        if strcmp(ME.identifier, 'solve_washer_puzzle:FileNotFound')
+        if strcmp(ME.identifier, 'washer_algorithm:FileNotFound')
             err_caught = true;
         end
     end
@@ -155,9 +155,9 @@ function test_washer_puzzle()
     % Invalid verbosity
     err_caught = false;
     try
-        solve_washer_puzzle('config_template.json', 'VERBOSE_SUPER');
+        washer_algorithm('config_template.json', 'VERBOSE_SUPER');
     catch ME
-        if strcmp(ME.identifier, 'solve_washer_puzzle:InvalidVerbosity')
+        if strcmp(ME.identifier, 'washer_algorithm:InvalidVerbosity')
             err_caught = true;
         end
     end
