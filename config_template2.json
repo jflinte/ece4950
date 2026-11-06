@@ -1,0 +1,18 @@
+{
+    "initial_position": {
+        "0": "empty",
+        "60": "yellow",
+        "120": "black",
+        "180": "red",
+        "240": "blue",
+        "300": "green"
+    },
+    "final_position": {
+        "0": "blue",
+        "60": "black",
+        "120": "yellow",
+        "180": "red",
+        "240": "green",
+        "300": "empty"
+    }
+}
