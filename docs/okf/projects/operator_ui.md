@@ -1,0 +1,106 @@
+---
+type: "Project"
+title: "Washer Sorting Operator Interface"
+description: "Interactive operator UI stub and state management system for real-time washer detection, radial configuration tables, circular linked list representations, and solver integration."
+timestamp: "2026-11-09T14:55:00Z"
+tags: ["operator-ui", "matlab-app", "circular-linked-list", "game-state", "washer-sorting", "turntable"]
+---
+
+# Washer Sorting Operator Interface (`app.m`)
+
+## Overview
+
+The Washer Sorting Operator Interface (`app.m`) is the primary interactive graphical control environment for the **ECE 4950** automated turntable washer sorting system. Modeled after `example_ui.png`, it coordinates live computer vision hardware, real-time board state extraction, operator target configuration, circular linked list data transformations, and the greedy cost-optimal solver ([Washer Rearrangement Algorithm](../methods/washer_rearrangement_algorithm.md)).
+
+It complements the lower-level diagnostic tool ([Computer Vision Tuner UI](./cv_tuner_ui.md)) by providing high-level operational workflows for board sensing, target specification, and automated execution.
+
+---
+
+## Architecture & Layout
+
+The interface implements a simplified two-pane layout matching `example_ui.png`:
+
+```
++---------------------------------------------------------------------------------------------------+
+|                            Washer Sorting Operator Interface (app.m)                              |
++--------------------------------------------------+------------------------------------------------+
+|  LEFT PANE: BOARD CONFIGURATION                  |  RIGHT PANE: BOARD CONTROL                     |
+|                                                  |                                                |
+|  +--------+----------------+------------------+  |  +------------------------------------------+  |
+|  | POS    | CURRENT CONFIG | NEW CONFIG       |  |  | Live Video Feed / Synthetic Turntable    |  |
+|  +--------+----------------+------------------+  |  |  - Horizontal alignment axis (green)     |  |
+|  | 0°     | empty          | Select Washer  v |  |  |  - Origin reference marker (red)         |  |
+|  | 60°    | yellow         | Select Washer  v |  |  |  - Detected washer centroids & labels    |  |
+|  | 120°   | black          | Select Washer  v |  |  +------------------------------------------+  |
+|  | 180°   | red            | Select Washer  v |  |                                                |
+|  | 240°   | blue           | Select Washer  v |  |  [               READ BOARD                 ]  |
+|  | 300°   | green          | Select Washer  v |  |                                                |
+|  +--------+----------------+------------------+  |  [         SOLVE BOARD / SOLVING...         ]  |
++--------------------------------------------------+------------------------------------------------+
+```
+
+### 1. Board Configuration Table (`BOARD CONFIGURATION`)
+- Displays the 6 discrete turntable positions (`0°`, `60°`, `120°`, `180°`, `240°`, `300°`) without redundant sub-headers.
+- **`POS` (Column 1)**: Fixed position labels corresponding to discrete radial stops.
+- **`CURRENT CONFIG` (Column 2)**: Detected washer color names (`red`, `green`, `blue`, `yellow`, `black`, `empty`), since the `POS` column already specifies the slot angle.
+- **`NEW CONFIG` (Column 3)**:
+  - Initially displays `"Select Washer"` in all 6 slots.
+  - Provides a dynamically allocated dropdown list (`ColumnFormat{3}`) showing only available colors, determined from the original board colors (defaulting to `red`, `green`, `blue`, `yellow`, `black`, and one `empty` space) minus colors already used in `NEW CONFIG`.
+  - Automatically autofills remaining unassigned slots whenever the remaining available colors are deterministic (e.g., 1 remaining color for the last slot, or 2 of the same color type for the last 2 slots).
+
+### 2. Board Control & Vision Integration (`BOARD CONTROL`)
+- Displays the live camera feed directly inside `BOARD CONTROL` via an asynchronous 10 Hz timer (`vidTimer`), without a redundant `"VIDEO STREAM"` header.
+- Automatically falls back to a synthetic 6-slot turntable generator when hardware webcams (`'Brio 100'` or default) are unavailable, enabling full headless testing.
+- Overlays the mechanical horizontal reference alignment axis and center origin.
+- When `READ BOARD` is pressed, invokes `image_processing.get_objects_from_image`, quantizes washer colors, calculates angular offsets, maps 5 detected washers and 1 empty slot to the 6 canonical stops in `CURRENT`, and resets `NEW CONFIG` to `"Select Washer"`.
+
+### 3. Terminal Output & Solver Integration
+- Circular linked list state representations (`Initial LL` and `Final LL`) and solver step traces are printed directly to the MATLAB terminal (`fprintf`).
+- When `SOLVE BOARD` is pressed, the button immediately greys out (`BackgroundColor = [0.6, 0.6, 0.6]`), disables (`Enable = 'off'`), and changes text to `"SOLVING..."` while `washer_algorithm(cfg, 'HIGH')` executes, then restores automatically upon completion.
+
+---
+
+## State Model: `GameState.m`
+
+`GameState.m` serves as the centralized data model, preserving backwards compatibility with legacy tools while adding circular linked list representations:
+
+### Properties
+- `current_configuration`: Cell array of current washer colors (or `(color, angle)` pairs).
+- `desired_configuration`: Cell array of target washer colors (or `(color, angle)` pairs).
+- `default_color_pool`: Default 6-slot color multiset `{'red', 'green', 'blue', 'yellow', 'black', 'empty'}`.
+- `initial_linked_list`: Circular linked list struct representing the initial state.
+- `final_linked_list`: Circular linked list struct representing the target state.
+- `solve_result`: Output structure returned by `washer_algorithm`.
+
+### Core Static and Instance Methods
+- `GameState.get_available_colors(current_colors, new_colors, active_row)`: Dynamically computes remaining available colors for the `NEW CONFIG` dropdown based on `current_colors` (defaulting to `default_color_pool`) minus colors already assigned in `new_colors`.
+- `GameState.format_pair(color, angle)`: Normalizes and formats inputs into canonical `'(color, angle)'` strings (e.g., `'(green, 300)'`, `'(empty, 240)'`).
+- `GameState.parse_pair(val, default_angle)`: Robust parser supporting `'(color, angle)'`, plain color names, `'Select Washer'`, detected object structs (`.color_name`, `.angle`), and fallback defaults.
+- `GameState.to_circular_linked_list(config, angles, col_idx)`: Builds a circular linked list struct from cell arrays, `containers.Map`, JSON structs, or 3-column UI tables:
+  - `ll.nodes`: Struct array with bidirectional cyclic links (`nodes(i).next`, `nodes(i).prev`) wrapping between slot 1 and slot 6.
+  - `ll.chain`: Formatted arrow string (e.g. `empty->yellow->black->red->blue->green`).
+  - `ll.get_chain_from(ref, mode)`: Returns arrow chains starting from any reference washer in either `'direct'` or `'relative'` modes (matching README / solver conventions).
+- `to_algorithm_config()`: Exports `current_configuration` and `desired_configuration` as `struct('initial_position', ..., 'final_position', ...)`.
+
+---
+
+## Verification & Testing
+
+The operator interface and linked list representations are verified by automated test suites:
+
+- **`test_ui_and_linked_list.m`**:
+  - Test 1: Pair formatting and parsing (`format_pair`, `parse_pair`).
+  - Test 2: Circular linked list generation, cyclic wrapping (`next`/`prev`), and arrow chains.
+  - Test 3: UI layout, component existence (`uitable`, `ax_video`, `btn_read`, `btn_solve`).
+  - Test 4: Interactive board reading, 5 washer + 1 empty slot detection, target editing.
+  - Test 5: End-to-end template loading and `washer_algorithm` solving (3 steps, cost 23).
+- **`test_washer_algorithm.m`**: Regression suite for greedy solver mechanics.
+- **`test_image_processing.m`**: Computer vision pipeline validation.
+
+---
+
+## Related Concepts
+
+- [Washer Rearrangement Algorithm](../methods/washer_rearrangement_algorithm.md)
+- [Washer Object Detection Pipeline](../methods/washer_object_detection.md)
+- [Computer Vision Tuner UI](./cv_tuner_ui.md)

@@ -161,3 +161,11 @@ We tested custom nomenclature and non-standard colors:
 3. **Hardware Integration Recommendation**:
    - The magnet arm starting position at **0°** allows the first step to immediately prioritize candidates near 0° when costs tie.
    - Preserving magnet position state across steps accurately models physical arm inertia.
+
+---
+
+## Related Concepts
+
+- Operator Interface: [Washer Sorting Operator Interface](../projects/operator_ui.md)
+- Vision Tuner: [Computer Vision Tuner UI](../projects/cv_tuner_ui.md)
+- Detection Pipeline: [Washer Object Detection Pipeline](./washer_object_detection.md)
