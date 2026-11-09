@@ -109,6 +109,7 @@ For offline development and headless testing without physical hardware:
 
 ## Cross References
 
+- Operator Interface: [Washer Sorting Operator Interface](./operator_ui.md)
 - Method: [Washer Object Detection Pipeline](../methods/washer_object_detection.md)
 - Source Implementation: `cv_tuner.m`
 - Supporting Pipeline: `image_processing.m`
