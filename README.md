@@ -2,6 +2,9 @@
 
 ## Ideas
 - Show angle positions on ui (like unit circle)
+- Algorithm improvements
+    - Software is faster than hardware, so go through exhaustive number of permutations to reach approximate optimum solution. A 100, 200, or even 700 ms delay is insignificant compared to the time required for washer movement (I would guess)
+    - A washer has to be at postion 0 degrees to be moved, so the starting position should favor washers already near 0
 
 ## Architecture
 - Initialize
@@ -97,12 +100,55 @@ The operator UI (`app.m`) implements a simplified two-panel layout based on `exa
 
 ### Running the Interface & Tests
 ```matlab
-% Launch Operator Interface (auto-detects webcam, falls back to synthetic)
+% Launch Operator Interface (reads configs/app/config_simulation.json by default)
 [fig, gs] = app();
-[fig, gs] = app('synthetic'); % Explicit synthetic turntable mode
+[fig, gs] = app('config_main.json');                   % Live hardware video stream config (configs/app/config_main.json)
+[fig, gs] = app('configs/app/config_simulation.json'); % Explicit simulation JSON config path
+[fig, gs] = app('config_simulation.json');             % Also resolves from configs/app/ automatically
+[fig, gs] = app('synthetic');                          % Explicit synthetic turntable mode
+
+% Run solver with washer algorithm config files (in configs/washer_algorithm/)
+res = washer_algorithm('configs/washer_algorithm/config_template.json', 'HIGH');
 
 % Run automated test suites
+test_modular_backend;              % Modular OOP backend & simulation tests (Issue #5)
 test_ui_and_linked_list;           % Unit and integration tests for Issue #3
 test_washer_algorithm;             % Solver regression tests
 runtests('test_image_processing'); % Computer vision tests
 ```
+
+## Backend of Application
+
+The backend uses a modular, object-oriented architecture:
+- **`configs/app/config_simulation.json` & `ConfigManager.m`**: JSON configuration schema and loader storing execution mode (`simulation` vs. live hardware), canonical washer RGB quantization values (`red: [160, 50, 35]`, `green: [100, 150, 140]`, `blue: [30, 50, 110]`, `yellow: [190, 160, 80]`, `black: [15, 15, 15]`), washer qualification bounds (`area_min`, `area_max`, `color_threshold`, `max_washers: 5`), CV pipeline parameters, simulation actuation timings (`rotate_board_ms: 300`, `move_arm_ms: 300`, `activate_magnet_ms: 10`), and synthetic board geometry.
+- **`configs/washer_algorithm/` (`config_template.json`, `config_template2.json`)**: Washer rearrangement algorithm board configuration files.
+- **`GameState.m`**: Single source of truth for washer colors, board state, and circular linked list representations.
+- **`BoardController.m` (`rotate_board.m`, `activate_magnet.m`, `move_arm.m`)**: Hardware control interface and simulation turntable engine.
+- **`VisionSystem.m`**: CV board reader, washer qualification filter, and post-pickup/post-drop verification engine.
+- **`MoveExecutor.m`**: Translates solver steps into physical `0°` turntable rotations, magnet/arm actuation, and step-by-step CV verification.
+
+### Gamestate
+The application should initialize the UI, Gamestate, and camera. 
+
+The gamestate should contain the list of possible washer colors. All colors will refer to this list (such as for available quantization colors). By default, the current position will show not read.
+
+When read state is pressed, the computer vision system will read the values and detect them all. If more than 6 washers are detected, an error should be thrown. The washers and their input positions should be automatically filled to the current position table (i.e. angle positions have washer colors filled in). Print warning to terminal if there are objects that don't qualify as washers that are detected. Only overlay detected washers onto stream. 
+
+When Solve board is pressed, first verify that all of the new positions have been filled out. If they haven't, alert the user. If they have been, then use the algorithm to determine the board solution. The [Moving Pieces](#moving-pieces) dictates how to move the pieces. Once board is in new position, update the current state, and reset new state to default values in table
+
+Print to terminal total solve time
+
+### Moving Pieces
+The algorithm determines which pieces on the board need to be moved, and in which order. 
+
+The algorithm is run. It determines how to quickly move all of the points into their correct relative order.
+
+To pick up or drop a washer, it needs to be at position 0 degrees. Therefore, for the next washer that needs to be moved, it needs to be rotated (the physical board actually rotates) to 0 degrees. Then a function needs to be called that picks it up. The position to where it then rotates is then moved to pos 0 degrees. A function that drops the washer is called. This cycle then repeats, using the algorithm's output to determine which washer needs to be rotated into position zero next.
+
+The functions that are called are rotate board, activate magnet (pass whether should be on or off), and move arm (pass whether up or down). These functions should be defined in external file. Because they have not yet been implemented, calling them should only print to terminal. 
+
+Once a piece has been picked up or moved, the computer vision system should read the board to verify that the board state is as it is expected (i.e. if you pick up red, it should now say empty; if you set down blue, it should now say blue). Errors should be displayed in terminal, and program should be stopped. 
+
+### Testing
+Because the physical board is currently not connected, replace the video stream and functions that adjust board with simulation (configured via `config_simulation.json`). The simulation has an empty board for the background image and places the default washers (`red`, `black`, `yellow`, `green`, `blue`, `empty`) in random configuration. Moving the board, as stated in [Moving Pieces](#moving-pieces), updates the simulation dynamically.
+

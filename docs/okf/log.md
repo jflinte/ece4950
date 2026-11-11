@@ -18,3 +18,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-07T02:13:06Z: Add Washer Sorting Operator Interface (app.m) and GameState circular linked list representations for Issue #3
 
 - 2026-11-09T15:00:00Z: Simplify operator UI (app.m) with BOARD CONFIGURATION / BOARD CONTROL headers, dynamic Select Washer dropdown, deterministic autofill, and terminal solver output for Issue #3
+
+- 2026-11-10T23:25:00Z: Updated operator_ui.md with Issue #5 modular OOP backend, JSON config, 0-degree piece movement, CV verification, and simulation mode

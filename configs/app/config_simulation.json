@@ -1,0 +1,56 @@
+{
+  "execution_mode": "simulation",
+  "simulation": true,
+  "canonical_colors": {
+    "red": [160, 50, 35],
+    "green": [100, 150, 140],
+    "blue": [30, 50, 110],
+    "yellow": [190, 160, 80],
+    "black": [15, 15, 15]
+  },
+  "color_order": [
+    "red",
+    "green",
+    "blue",
+    "yellow",
+    "black"
+  ],
+  "default_color_pool": [
+    "red",
+    "green",
+    "blue",
+    "yellow",
+    "black",
+    "empty"
+  ],
+  "washer_qualification": {
+    "area_min": 3000,
+    "area_max": 6000,
+    "color_threshold": 60,
+    "max_washers": 5
+  },
+  "cv_pipeline": {
+    "diff_threshold": 40,
+    "smooth_width": 10,
+    "morph_shape": "disk",
+    "iou_threshold": 0.25
+  },
+  "solver": {
+    "magnet_cost_per_activation": 2,
+    "verbosity": "HIGH"
+  },
+  "simulation_timing": {
+    "rotate_board_ms": 300,
+    "move_arm_ms": 300,
+    "activate_magnet_ms": 10
+  },
+  "board_geometry": {
+    "angles": [0, 60, 120, 180, 240, 300],
+    "image_width": 640,
+    "image_height": 480,
+    "board_radius": 185,
+    "slot_radius": 110,
+    "washer_radius": 40,
+    "inner_hole_radius": 14
+  }
+}

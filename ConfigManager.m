@@ -1,0 +1,315 @@
+classdef ConfigManager < handle
+    % CONFIGMANAGER Loads, validates, and manages JSON configuration for the
+    % ECE 4950 Washer Sorting Application.
+    %
+    % Provides the single source of truth for:
+    %   - Execution mode (simulation vs. live hardware video stream)
+    %   - Canonical washer color RGB triplets:
+    %       red:    [160, 50, 35]
+    %       green:  [100, 150, 140]
+    %       blue:   [30, 50, 110]
+    %       yellow: [190, 160, 80]
+    %       black:  [15, 15, 15]
+    %   - Washer qualification thresholds (area_min, area_max, color_threshold, max_washers)
+    %   - Computer vision pipeline parameters (diff_threshold, smooth_width, morph_shape, iou_threshold)
+    %   - Solver parameters and synthetic board geometry
+
+    properties
+        config_file = 'configs/app/config_simulation.json'
+        execution_mode = 'simulation'
+        simulation = true
+
+        canonical_colors = struct( ...
+            'red',    [160,  50,  35], ...
+            'green',  [100, 150, 140], ...
+            'blue',   [ 30,  50, 110], ...
+            'yellow', [190, 160,  80], ...
+            'black',  [ 15,  15,  15])
+
+        color_order = {'red', 'green', 'blue', 'yellow', 'black'}
+        default_color_pool = {'red', 'green', 'blue', 'yellow', 'black', 'empty'}
+
+        washer_qualification = struct( ...
+            'area_min', 3000, ...
+            'area_max', 6000, ...
+            'color_threshold', 60, ...
+            'max_washers', 5)
+
+        cv_pipeline = struct( ...
+            'diff_threshold', 40, ...
+            'smooth_width', 10, ...
+            'morph_shape', 'disk', ...
+            'iou_threshold', 0.25)
+
+        solver = struct( ...
+            'magnet_cost_per_activation', 2, ...
+            'verbosity', 'HIGH')
+
+        simulation_timing = struct( ...
+            'rotate_board_ms', 300, ...
+            'move_arm_ms', 300, ...
+            'activate_magnet_ms', 10)
+
+        board_geometry = struct( ...
+            'angles', [0, 60, 120, 180, 240, 300], ...
+            'image_width', 640, ...
+            'image_height', 480, ...
+            'board_radius', 185, ...
+            'slot_radius', 110, ...
+            'washer_radius', 40, ...
+            'inner_hole_radius', 14)
+
+        raw_data = struct()
+    end
+
+    methods
+        function obj = ConfigManager(config_input)
+            % CONFIGMANAGER Construct a ConfigManager from a JSON path, struct, or mode flag.
+            if nargin < 1 || isempty(config_input)
+                config_input = ConfigManager.default_config_path();
+            end
+            obj.apply_input(config_input);
+        end
+
+        function apply_input(obj, config_input)
+            % APPLY_INPUT Parses JSON file path, struct, or mode string.
+            if isa(config_input, 'ConfigManager')
+                obj.config_file = config_input.config_file;
+                obj.execution_mode = config_input.execution_mode;
+                obj.simulation = config_input.simulation;
+                obj.canonical_colors = config_input.canonical_colors;
+                obj.color_order = config_input.color_order;
+                obj.default_color_pool = config_input.default_color_pool;
+                obj.washer_qualification = config_input.washer_qualification;
+                obj.cv_pipeline = config_input.cv_pipeline;
+                obj.solver = config_input.solver;
+                obj.simulation_timing = config_input.simulation_timing;
+                obj.board_geometry = config_input.board_geometry;
+                obj.raw_data = config_input.raw_data;
+                return;
+            end
+
+            if ischar(config_input) || isstring(config_input)
+                str_in = strtrim(char(config_input));
+                if any(strcmpi(str_in, {'synthetic', 'simulation', '--simulation', 'mock'}))
+                    def_path = ConfigManager.default_config_path();
+                    if ~isempty(def_path)
+                        obj.load_from_file(def_path);
+                    end
+                    obj.simulation = true;
+                    obj.execution_mode = 'simulation';
+                    return;
+                elseif any(strcmpi(str_in, {'hardware', 'live', '--hardware', 'camera', 'main'}))
+                    hw_path = ConfigManager.resolve_config_path('config_main.json');
+                    if isempty(hw_path)
+                        hw_path = ConfigManager.default_config_path();
+                    end
+                    if ~isempty(hw_path)
+                        obj.load_from_file(hw_path);
+                    end
+                    obj.simulation = false;
+                    obj.execution_mode = 'hardware';
+                    return;
+                else
+                    resolved_path = ConfigManager.resolve_config_path(str_in);
+                    if ~isempty(resolved_path)
+                        obj.load_from_file(resolved_path);
+                        return;
+                    else
+                        error('ConfigManager:FileNotFound', ...
+                            'Configuration file "%s" not found.', str_in);
+                    end
+                end
+            elseif isstruct(config_input)
+                obj.config_file = 'in-memory-struct';
+                obj.merge_struct(config_input);
+            end
+        end
+
+        function load_from_file(obj, filepath)
+            % LOAD_FROM_FILE Reads and decodes a JSON configuration file.
+            resolved = ConfigManager.resolve_config_path(filepath);
+            if isempty(resolved)
+                error('ConfigManager:FileNotFound', ...
+                    'Configuration file "%s" not found.', filepath);
+            end
+            obj.config_file = char(resolved);
+            raw_text = fileread(resolved);
+            data = jsondecode(raw_text);
+            obj.raw_data = data;
+            obj.merge_struct(data);
+        end
+
+        function merge_struct(obj, data)
+            % MERGE_STRUCT Applies decoded JSON struct fields over defaults.
+            if isfield(data, 'simulation')
+                obj.simulation = logical(data.simulation);
+                if obj.simulation
+                    obj.execution_mode = 'simulation';
+                else
+                    obj.execution_mode = 'hardware';
+                end
+            end
+
+            if isfield(data, 'execution_mode') && ~isempty(data.execution_mode)
+                obj.execution_mode = lower(strtrim(char(data.execution_mode)));
+                if ~isfield(data, 'simulation')
+                    obj.simulation = any(strcmpi(obj.execution_mode, {'simulation', 'synthetic', 'mock'}));
+                end
+            end
+
+            if isfield(data, 'color_order') && ~isempty(data.color_order)
+                co = data.color_order;
+                if isstring(co) || ischar(co)
+                    co = cellstr(co);
+                end
+                obj.color_order = reshape(lower(strtrim(co)), 1, []);
+            end
+
+            if isfield(data, 'canonical_colors') && isstruct(data.canonical_colors)
+                fn = fieldnames(data.canonical_colors);
+                for i = 1:numel(fn)
+                    c_name = lower(strtrim(fn{i}));
+                    rgb_val = reshape(double(data.canonical_colors.(fn{i})), 1, 3);
+                    obj.canonical_colors.(c_name) = rgb_val;
+                    if ~any(strcmpi(obj.color_order, c_name))
+                        obj.color_order{end + 1} = c_name;
+                    end
+                end
+            end
+
+            if isfield(data, 'default_color_pool') && ~isempty(data.default_color_pool)
+                dp = data.default_color_pool;
+                if isstring(dp) || ischar(dp)
+                    dp = cellstr(dp);
+                end
+                obj.default_color_pool = reshape(lower(strtrim(dp)), 1, []);
+            else
+                obj.default_color_pool = [obj.color_order, {'empty'}];
+            end
+
+            if isfield(data, 'washer_qualification') && isstruct(data.washer_qualification)
+                wq = data.washer_qualification;
+                if isfield(wq, 'area_min'), obj.washer_qualification.area_min = double(wq.area_min); end
+                if isfield(wq, 'area_max'), obj.washer_qualification.area_max = double(wq.area_max); end
+                if isfield(wq, 'color_threshold'), obj.washer_qualification.color_threshold = double(wq.color_threshold); end
+                if isfield(wq, 'max_washers'), obj.washer_qualification.max_washers = double(wq.max_washers); end
+            end
+
+            if isfield(data, 'cv_pipeline') && isstruct(data.cv_pipeline)
+                cv = data.cv_pipeline;
+                if isfield(cv, 'diff_threshold'), obj.cv_pipeline.diff_threshold = double(cv.diff_threshold); end
+                if isfield(cv, 'smooth_width'), obj.cv_pipeline.smooth_width = double(cv.smooth_width); end
+                if isfield(cv, 'morph_shape'), obj.cv_pipeline.morph_shape = char(cv.morph_shape); end
+                if isfield(cv, 'iou_threshold'), obj.cv_pipeline.iou_threshold = double(cv.iou_threshold); end
+            end
+
+            if isfield(data, 'solver') && isstruct(data.solver)
+                slv = data.solver;
+                if isfield(slv, 'magnet_cost_per_activation')
+                    obj.solver.magnet_cost_per_activation = double(slv.magnet_cost_per_activation);
+                end
+                if isfield(slv, 'verbosity')
+                    obj.solver.verbosity = upper(strtrim(char(slv.verbosity)));
+                end
+            end
+
+            if isfield(data, 'simulation_timing') && isstruct(data.simulation_timing)
+                st = data.simulation_timing;
+                if isfield(st, 'rotate_board_ms')
+                    obj.simulation_timing.rotate_board_ms = double(st.rotate_board_ms);
+                end
+                if isfield(st, 'move_arm_ms')
+                    obj.simulation_timing.move_arm_ms = double(st.move_arm_ms);
+                end
+                if isfield(st, 'activate_magnet_ms')
+                    obj.simulation_timing.activate_magnet_ms = double(st.activate_magnet_ms);
+                end
+            end
+            if isfield(data, 'rotate_board_ms')
+                obj.simulation_timing.rotate_board_ms = double(data.rotate_board_ms);
+            end
+            if isfield(data, 'move_arm_ms')
+                obj.simulation_timing.move_arm_ms = double(data.move_arm_ms);
+            end
+            if isfield(data, 'activate_magnet_ms')
+                obj.simulation_timing.activate_magnet_ms = double(data.activate_magnet_ms);
+            end
+
+            if isfield(data, 'board_geometry') && isstruct(data.board_geometry)
+                bg = data.board_geometry;
+                if isfield(bg, 'angles'), obj.board_geometry.angles = reshape(double(bg.angles), 1, []); end
+                if isfield(bg, 'image_width'), obj.board_geometry.image_width = double(bg.image_width); end
+                if isfield(bg, 'image_height'), obj.board_geometry.image_height = double(bg.image_height); end
+                if isfield(bg, 'board_radius'), obj.board_geometry.board_radius = double(bg.board_radius); end
+                if isfield(bg, 'slot_radius'), obj.board_geometry.slot_radius = double(bg.slot_radius); end
+                if isfield(bg, 'washer_radius'), obj.board_geometry.washer_radius = double(bg.washer_radius); end
+                if isfield(bg, 'inner_hole_radius'), obj.board_geometry.inner_hole_radius = double(bg.inner_hole_radius); end
+            end
+        end
+
+        function [color_matrix, color_names] = get_color_matrix(obj)
+            % GET_COLOR_MATRIX Returns Nx3 matrix of canonical RGB values and 1xN cell array of names.
+            names = obj.color_order;
+            N = numel(names);
+            color_matrix = zeros(N, 3);
+            color_names = cell(1, N);
+            for i = 1:N
+                c_name = lower(strtrim(names{i}));
+                color_names{i} = c_name;
+                if isfield(obj.canonical_colors, c_name)
+                    color_matrix(i, :) = reshape(double(obj.canonical_colors.(c_name)), 1, 3);
+                end
+            end
+        end
+
+        function cmap = get_color_map(obj)
+            % GET_COLOR_MAP Returns containers.Map mapping color name to 1x3 RGB vector.
+            [mat, names] = obj.get_color_matrix();
+            cmap = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            for i = 1:numel(names)
+                cmap(names{i}) = mat(i, :);
+            end
+        end
+    end
+
+    methods (Static)
+        function cfg = load(config_input)
+            % LOAD Static factory method to load a ConfigManager instance.
+            if nargin < 1 || isempty(config_input)
+                config_input = ConfigManager.default_config_path();
+            end
+            cfg = ConfigManager(config_input);
+        end
+
+        function def_path = default_config_path()
+            % DEFAULT_CONFIG_PATH Returns the default simulation JSON config path.
+            def_path = ConfigManager.resolve_config_path('config_simulation.json');
+            if isempty(def_path)
+                def_path = fullfile('configs', 'app', 'config_simulation.json');
+            end
+        end
+
+        function resolved = resolve_config_path(filepath)
+            % RESOLVE_CONFIG_PATH Resolves a config filename against direct path
+            % or configs/app/<filename> (including 'config_<name>.json' or '<name>.json').
+            resolved = '';
+            if isempty(filepath)
+                return;
+            end
+            fp = strtrim(char(filepath));
+            candidates = {
+                fp, ...
+                fullfile('configs', 'app', fp), ...
+                fullfile('configs', 'app', [fp, '.json']), ...
+                fullfile('configs', 'app', ['config_', fp, '.json'])
+            };
+            for i = 1:numel(candidates)
+                if exist(candidates{i}, 'file') == 2
+                    resolved = candidates{i};
+                    return;
+                end
+            end
+        end
+    end
+end

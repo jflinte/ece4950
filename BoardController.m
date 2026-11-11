@@ -1,0 +1,379 @@
+classdef BoardController < handle
+    % BOARDCONTROLLER Modular hardware control and simulation turntable engine.
+    %
+    % Provides external hardware control methods:
+    %   - rotate_board(angle_deg)
+    %   - activate_magnet(state)
+    %   - move_arm(position)
+    %
+    % When hardware is not connected, calling these methods prints the action to
+    % the terminal. In simulation mode, they also dynamically update the simulated
+    % board state (rotating slots, picking up washers at 0°, and dropping washers at 0°).
+
+    properties
+        is_simulation = true
+        cam = []
+        game_state = []
+        config = []
+
+        % World-indexed board slots at [0°, 60°, 120°, 180°, 240°, 300°]
+        % Slot 1 is always world angle 0° (the physical pickup/drop-off station)
+        world_slots = {'empty', 'yellow', 'black', 'red', 'blue', 'green'}
+        angles = [0, 60, 120, 180, 240, 300]
+
+        % Cumulative board rotation in degrees
+        cumulative_rotation = 0
+
+        % Arm and magnet physical/simulated state at 0°
+        arm_position = 'up'     % 'up' or 'down'
+        is_magnet_on = false    % true ('on') or false ('off')
+        held_washer = 'empty'   % washer color currently held by the magnet arm
+
+        % Cached empty background image
+        background_frame = []
+
+        % Synthetic noise blobs for testing non-qualifying object warnings
+        injected_blobs = struct('x', {}, 'y', {}, 'radius', {}, 'rgb', {})
+
+        % Command history log for verification and testing
+        command_log = {}
+    end
+
+    methods
+        function obj = BoardController(game_state, config_mgr, cam_input)
+            % BOARDCONTROLLER Initializes hardware camera or simulation turntable.
+            if nargin >= 1 && ~isempty(game_state)
+                obj.game_state = game_state;
+            else
+                obj.game_state = GameState();
+            end
+
+            if nargin >= 2 && ~isempty(config_mgr)
+                obj.config = config_mgr;
+            elseif ~isempty(obj.game_state.config)
+                obj.config = obj.game_state.config;
+            else
+                obj.config = ConfigManager('config_simulation.json');
+            end
+
+            if ~isempty(obj.config.board_geometry) && isfield(obj.config.board_geometry, 'angles')
+                obj.angles = obj.config.board_geometry.angles;
+            end
+
+            obj.is_simulation = logical(obj.config.simulation);
+
+            % Handle optional camera override
+            if nargin >= 3 && ~isempty(cam_input)
+                if ischar(cam_input) || isstring(cam_input)
+                    mode_str = strtrim(char(cam_input));
+                    if any(strcmpi(mode_str, {'synthetic', 'simulation', '--simulation', 'mock'}))
+                        obj.is_simulation = true;
+                    elseif any(strcmpi(mode_str, {'hardware', 'live', '--hardware', 'camera', 'main'}))
+                        obj.is_simulation = false;
+                        obj.try_connect_camera('');
+                    elseif ~exist(mode_str, 'file')
+                        obj.is_simulation = false;
+                        obj.try_connect_camera(mode_str);
+                    end
+                elseif isobject(cam_input) || isstruct(cam_input)
+                    obj.cam = cam_input;
+                    obj.is_simulation = false;
+                end
+            elseif ~obj.is_simulation
+                obj.try_connect_camera('');
+            end
+
+            % Initialize simulation board with random default washer placement
+            if obj.is_simulation
+                obj.randomize_board();
+            end
+
+            % Generate or capture initial background frame
+            obj.background_frame = obj.capture_background_frame();
+            BoardController.active_instance(obj);
+        end
+
+        function try_connect_camera(obj, cam_name)
+            % TRY_CONNECT_CAMERA Attempts to connect to webcam hardware; falls back to simulation.
+            try
+                if ~isempty(cam_name)
+                    obj.cam = webcam(char(cam_name));
+                else
+                    try
+                        obj.cam = webcam('Brio 100');
+                    catch
+                        obj.cam = webcam();
+                    end
+                end
+                obj.is_simulation = false;
+            catch ME
+                fprintf('[HARDWARE] Could not connect to webcam (%s). Falling back to simulation mode.\n', ME.message);
+                obj.cam = [];
+                obj.is_simulation = true;
+            end
+        end
+
+        function randomize_board(obj)
+            % RANDOMIZE_BOARD Places the default washers (red, black, yellow, green, blue, empty)
+            % in a random configuration on the simulated board.
+            pool = {'red', 'black', 'yellow', 'green', 'blue', 'empty'};
+            if ~isempty(obj.game_state) && ~isempty(obj.game_state.default_color_pool) && ...
+               numel(obj.game_state.default_color_pool) == 6
+                pool = reshape(obj.game_state.default_color_pool, 1, 6);
+            end
+            perm_idx = randperm(6);
+            obj.world_slots = pool(perm_idx);
+            obj.cumulative_rotation = 0;
+            obj.held_washer = 'empty';
+            obj.is_magnet_on = false;
+            obj.arm_position = 'up';
+        end
+
+        function set_board_colors(obj, color_list)
+            % SET_BOARD_COLORS Explicitly sets the 6 world slot colors in simulation mode.
+            assert(iscell(color_list) && numel(color_list) == 6, ...
+                'color_list must be a 6-element cell array.');
+            clean_slots = cell(1, 6);
+            for k = 1:6
+                [c_name, ~] = GameState.parse_pair(color_list{k}, obj.angles(k));
+                clean_slots{k} = c_name;
+            end
+            obj.world_slots = clean_slots;
+            obj.held_washer = 'empty';
+        end
+
+        function rotate_board(obj, angle_deg)
+            % ROTATE_BOARD Rotates the physical/simulated turntable by angle_deg degrees.
+            % A positive rotation of +60° shifts slot k (at angle_k) to angle_k + 60°,
+            % meaning slot 6 (300°) rotates into slot 1 (0°).
+            angle_deg = round(double(angle_deg));
+            delay_ms = 0;
+            if obj.is_simulation && ~isempty(obj.config) && isprop(obj.config, 'simulation_timing')
+                delay_ms = max(0, double(obj.config.simulation_timing.rotate_board_ms));
+            end
+
+            fprintf('[HARDWARE] rotate_board(%d°) [%d ms]\n', angle_deg, round(delay_ms));
+            obj.command_log{end + 1} = struct('action', 'rotate_board', 'value', angle_deg, 'duration_ms', delay_ms);
+
+            obj.cumulative_rotation = mod(obj.cumulative_rotation + angle_deg, 360);
+
+            if obj.is_simulation
+                if delay_ms > 0
+                    pause(delay_ms / 1000);
+                end
+                shift_steps = round(angle_deg / 60);
+                obj.world_slots = circshift(obj.world_slots, shift_steps);
+            end
+        end
+
+        function activate_magnet(obj, state)
+            % ACTIVATE_MAGNET Turns the electromagnet 'on' or 'off' at 0°.
+            if islogical(state) || isnumeric(state)
+                is_on = logical(state);
+            else
+                state_str = strtrim(char(state));
+                is_on = any(strcmpi(state_str, {'on', 'true', '1', 'activate'}));
+            end
+
+            state_label = 'off';
+            if is_on
+                state_label = 'on';
+            end
+
+            delay_ms = 0;
+            if obj.is_simulation && ~isempty(obj.config) && isprop(obj.config, 'simulation_timing')
+                delay_ms = max(0, double(obj.config.simulation_timing.activate_magnet_ms));
+            end
+
+            fprintf('[HARDWARE] activate_magnet(%s) [%d ms]\n', state_label, round(delay_ms));
+            obj.command_log{end + 1} = struct('action', 'activate_magnet', 'value', state_label, 'duration_ms', delay_ms);
+
+            prev_magnet = obj.is_magnet_on;
+            obj.is_magnet_on = is_on;
+
+            if obj.is_simulation
+                if delay_ms > 0
+                    pause(delay_ms / 1000);
+                end
+                % If arm is currently down at 0° (slot 1):
+                if strcmp(obj.arm_position, 'down')
+                    if is_on && ~prev_magnet
+                        % Engage washer at 0° (slot 1)
+                        if strcmp(obj.held_washer, 'empty') && ~strcmp(obj.world_slots{1}, 'empty')
+                            obj.held_washer = obj.world_slots{1};
+                            obj.world_slots{1} = 'empty';
+                        end
+                    elseif ~is_on && prev_magnet
+                        % Release held washer into 0° (slot 1)
+                        if ~strcmp(obj.held_washer, 'empty')
+                            obj.world_slots{1} = obj.held_washer;
+                            obj.held_washer = 'empty';
+                        end
+                    end
+                elseif ~is_on && ~strcmp(obj.held_washer, 'empty')
+                    % If magnet deactivated while holding a washer, it drops to 0° (slot 1)
+                    obj.world_slots{1} = obj.held_washer;
+                    obj.held_washer = 'empty';
+                end
+            end
+        end
+
+        function move_arm(obj, position)
+            % MOVE_ARM Moves the actuator arm 'up' or 'down' at the 0° station.
+            pos_str = lower(strtrim(char(position)));
+            if ~ismember(pos_str, {'up', 'down'})
+                error('BoardController:InvalidArmPosition', ...
+                    'Arm position must be ''up'' or ''down'', got ''%s''.', pos_str);
+            end
+
+            delay_ms = 0;
+            if obj.is_simulation && ~isempty(obj.config) && isprop(obj.config, 'simulation_timing')
+                delay_ms = max(0, double(obj.config.simulation_timing.move_arm_ms));
+            end
+
+            fprintf('[HARDWARE] move_arm(%s) [%d ms]\n', pos_str, round(delay_ms));
+            obj.command_log{end + 1} = struct('action', 'move_arm', 'value', pos_str, 'duration_ms', delay_ms);
+
+            obj.arm_position = pos_str;
+
+            if obj.is_simulation
+                if delay_ms > 0
+                    pause(delay_ms / 1000);
+                end
+                % If arm moves down while magnet is already on, pick up washer at 0°
+                if strcmp(pos_str, 'down') && obj.is_magnet_on
+                    if strcmp(obj.held_washer, 'empty') && ~strcmp(obj.world_slots{1}, 'empty')
+                        obj.held_washer = obj.world_slots{1};
+                        obj.world_slots{1} = 'empty';
+                    end
+                end
+            end
+        end
+
+        function bg = capture_background_frame(obj)
+            % CAPTURE_BACKGROUND_FRAME Captures or renders the empty board background image.
+            if ~obj.is_simulation && ~isempty(obj.cam)
+                try
+                    if isobject(obj.cam)
+                        bg = snapshot(obj.cam);
+                        return;
+                    elseif isstruct(obj.cam) && isfield(obj.cam, 'snapshot')
+                        bg = obj.cam.snapshot();
+                        return;
+                    end
+                catch
+                end
+            end
+            bg = obj.render_synthetic_board('background', {});
+        end
+
+        function frame = get_frame(obj)
+            % GET_FRAME Returns the current camera snapshot or simulated board image.
+            if ~obj.is_simulation && ~isempty(obj.cam)
+                try
+                    if isobject(obj.cam)
+                        frame = snapshot(obj.cam);
+                        return;
+                    elseif isstruct(obj.cam) && isfield(obj.cam, 'snapshot')
+                        frame = obj.cam.snapshot();
+                        return;
+                    end
+                catch
+                end
+            end
+            frame = obj.render_synthetic_board('live', obj.world_slots);
+        end
+
+        function frame = render_synthetic_board(obj, mode, washer_color_list)
+            % RENDER_SYNTHETIC_BOARD Renders a 640x480 RGB image of the 6-slot turntable board
+            % using canonical washer colors from GameState.
+            geom = obj.config.board_geometry;
+            W = geom.image_width;
+            H = geom.image_height;
+            R = geom.board_radius;
+            r_pos = geom.slot_radius;
+            washer_r = geom.washer_radius;
+            inner_hole_r = geom.inner_hole_radius;
+
+            frame = uint8(220 * ones(H, W, 3));
+
+            b_cx = W / 2;
+            b_cy = H / 2;
+            [xx, yy] = meshgrid(1:W, 1:H);
+            dist_sq = (xx - b_cx).^2 + (yy - b_cy).^2;
+            board_mask = dist_sq <= R^2;
+            border_mask = dist_sq <= R^2 & dist_sq >= (R - 3)^2;
+
+            for c = 1:3
+                slice = frame(:, :, c);
+                slice(board_mask) = 205;
+                slice(border_mask) = 90;
+                frame(:, :, c) = slice;
+            end
+
+            if strcmpi(mode, 'background')
+                return;
+            end
+
+            if nargin < 3 || isempty(washer_color_list)
+                washer_color_list = obj.world_slots;
+            end
+
+            % Obtain single-source-of-truth color map from GameState
+            if ~isempty(obj.game_state) && ~isempty(obj.game_state.color_map)
+                washer_rgb_map = obj.game_state.color_map;
+            else
+                washer_rgb_map = obj.config.get_color_map();
+            end
+
+            for k = 1:min(length(washer_color_list), 6)
+                c_name = lower(strtrim(char(washer_color_list{k})));
+                if strcmp(c_name, 'empty') || strcmpi(c_name, 'Not Read') || ~isKey(washer_rgb_map, c_name)
+                    continue;
+                end
+
+                w_rgb = washer_rgb_map(c_name);
+                ang = obj.angles(k);
+                wx = b_cx + r_pos * cosd(ang);
+                wy = b_cy + r_pos * sind(ang);
+
+                w_dist_sq = (xx - wx).^2 + (yy - wy).^2;
+                w_mask = w_dist_sq <= washer_r^2;
+                hole_mask = w_dist_sq <= inner_hole_r^2;
+                border_w = w_dist_sq <= washer_r^2 & w_dist_sq >= (washer_r - 2)^2;
+
+                for c = 1:3
+                    slice = frame(:, :, c);
+                    slice(w_mask) = w_rgb(c);
+                    slice(hole_mask) = 205;
+                    slice(border_w) = max(0, w_rgb(c) - 40);
+                    frame(:, :, c) = slice;
+                end
+            end
+
+            % Render any injected test/noise blobs
+            for b = 1:numel(obj.injected_blobs)
+                blob = obj.injected_blobs(b);
+                b_dist_sq = (xx - blob.x).^2 + (yy - blob.y).^2;
+                b_mask = b_dist_sq <= blob.radius^2;
+                for c = 1:3
+                    slice = frame(:, :, c);
+                    slice(b_mask) = blob.rgb(c);
+                    frame(:, :, c) = slice;
+                end
+            end
+        end
+    end
+
+    methods (Static)
+        function inst = active_instance(new_inst)
+            % ACTIVE_INSTANCE Stores or retrieves the active BoardController singleton
+            % so standalone rotate_board / activate_magnet / move_arm functions can delegate.
+            persistent current_inst;
+            if nargin >= 1
+                current_inst = new_inst;
+            end
+            inst = current_inst;
+        end
+    end
+end

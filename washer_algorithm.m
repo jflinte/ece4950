@@ -8,7 +8,7 @@ function result = washer_algorithm(configFile, verbosity, opts)
 %   result = washer_algorithm(configFile, verbosity, opts)
 %
 % Inputs:
-%   configFile - Path to JSON configuration file (default: 'config_template.json')
+%   configFile - Path to JSON configuration file (default: 'configs/washer_algorithm/config_template.json')
 %                or a struct with 'initial_position' and 'final_position'
 %   verbosity  - Output level: 'LOW', 'MEDIUM', or 'HIGH' (default: 'MEDIUM')
 %   opts       - Optional struct with fields:
@@ -21,7 +21,7 @@ function result = washer_algorithm(configFile, verbosity, opts)
 %            and final state.
 
 if nargin < 1 || isempty(configFile)
-    configFile = 'config_template.json';
+    configFile = 'configs/washer_algorithm/config_template.json';
 end
 if nargin < 2 || isempty(verbosity)
     verbosity = 'MEDIUM';
@@ -361,10 +361,16 @@ end
 function [initial_config, final_config, config_name] = parse_config(configFile)
 if ischar(configFile) || isstring(configFile)
     config_name = char(configFile);
-    if ~exist(config_name, 'file')
-        error('washer_algorithm:FileNotFound', 'Config file ''%s'' not found.', config_name);
+    resolved_path = config_name;
+    if ~exist(resolved_path, 'file')
+        cand_path = fullfile('configs', 'washer_algorithm', config_name);
+        if exist(cand_path, 'file')
+            resolved_path = cand_path;
+        else
+            error('washer_algorithm:FileNotFound', 'Config file ''%s'' not found.', config_name);
+        end
     end
-    raw = fileread(config_name);
+    raw = fileread(resolved_path);
     data = jsondecode(raw);
 elseif isstruct(configFile)
     config_name = 'in-memory-struct';
