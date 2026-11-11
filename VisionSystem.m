@@ -1,0 +1,194 @@
+classdef VisionSystem < handle
+    % VISIONSYSTEM Modular computer vision board reader, washer qualifier,
+    % and step-by-step pickup/drop verification engine.
+    %
+    % Responsibilities:
+    %   - Uses GameState as the single source of truth for washer quantization colors
+    %   - Filters detected blobs against ConfigManager washer qualification bounds
+    %     (area_min, area_max, color_threshold)
+    %   - Prints terminal warnings when non-qualifying objects are detected
+    %   - Returns only valid washers for video stream overlay
+    %   - Throws an error (VisionSystem:TooManyWashers) if >= 6 washers are detected
+    %   - Verifies expected board state after every piece pickup and drop at 0°
+
+    properties
+        game_state = []
+        config = []
+        angles = [0, 60, 120, 180, 240, 300]
+    end
+
+    methods
+        function obj = VisionSystem(game_state, config_mgr)
+            % VISIONSYSTEM Construct a VisionSystem bound to GameState and ConfigManager.
+            if nargin >= 1 && ~isempty(game_state)
+                obj.game_state = game_state;
+            else
+                obj.game_state = GameState();
+            end
+
+            if nargin >= 2 && ~isempty(config_mgr)
+                obj.config = config_mgr;
+            elseif ~isempty(obj.game_state.config)
+                obj.config = obj.game_state.config;
+            else
+                obj.config = ConfigManager('config_simulation.json');
+            end
+
+            if ~isempty(obj.game_state.available_positions)
+                obj.angles = obj.game_state.available_positions;
+            elseif ~isempty(obj.config.board_geometry) && isfield(obj.config.board_geometry, 'angles')
+                obj.angles = obj.config.board_geometry.angles;
+            end
+        end
+
+        function [slot_colors, valid_washers, rejected_objects, imgs] = read_board(obj, frame, bg_frame, quiet_mode)
+            % READ_BOARD Runs CV detection, qualifies washers, checks max washer count,
+            % and maps valid washers to the 6 radial slot angles (0°..300°).
+            if nargin < 4 || isempty(quiet_mode)
+                quiet_mode = false;
+            end
+
+            [img_h, img_w, ~] = size(frame);
+            cx = img_w / 2;
+            cy = img_h / 2;
+            ref_point_1 = [cx, cy];
+            ref_point_2 = [img_w, cy];
+
+            % 1. Run image_processing with configured CV parameters
+            cv_opts = obj.config.cv_pipeline;
+            [raw_objects, imgs] = image_processing.get_objects_from_image(bg_frame, frame, cv_opts);
+
+            % 2. Obtain canonical colors from GameState (single source of truth)
+            [washer_matrix, w_names] = obj.game_state.get_quantization_colors();
+
+            % 3. Qualification bounds from configuration
+            wq = obj.config.washer_qualification;
+            area_min = wq.area_min;
+            area_max = wq.area_max;
+            color_threshold = wq.color_threshold;
+            max_washers = wq.max_washers;
+
+            slot_colors = repmat({'empty'}, 1, numel(obj.angles));
+            valid_washers = struct('area', {}, 'x', {}, 'y', {}, 'bbox', {}, ...
+                'pixel_idx', {}, 'rgb_mean', {}, 'color_name', {}, ...
+                'quantized_rgb', {}, 'color_distance', {}, 'angle', {}, 'snapped_angle', {});
+            rejected_objects = struct('area', {}, 'x', {}, 'y', {}, 'bbox', {}, ...
+                'pixel_idx', {}, 'rgb_mean', {}, 'color_name', {}, ...
+                'quantized_rgb', {}, 'color_distance', {}, 'reason', {});
+
+            for idx = 1:numel(raw_objects)
+                cand = raw_objects(idx);
+                [color_dist, q_color] = image_processing.quantize_object_color(cand.rgb_mean, washer_matrix);
+                [is_m, min_idx] = ismember(q_color, washer_matrix, 'rows');
+                if is_m
+                    c_name = w_names{min_idx};
+                else
+                    c_name = 'unknown';
+                end
+
+                % Qualify area and color distance
+                area_ok = (cand.area >= area_min) && (cand.area <= area_max);
+                color_ok = (color_dist <= color_threshold) && ~strcmp(c_name, 'unknown');
+
+                if ~area_ok || ~color_ok
+                    reasons = {};
+                    if ~area_ok
+                        reasons{end + 1} = sprintf('area %.1f outside [%.1f, %.1f]', ...
+                            cand.area, area_min, area_max); %#ok<AGROW>
+                    end
+                    if ~color_ok
+                        reasons{end + 1} = sprintf('color L1 distance %.1f > threshold %.1f (nearest: %s)', ...
+                            color_dist, color_threshold, c_name); %#ok<AGROW>
+                    end
+                    reason_str = strjoin(reasons, '; ');
+
+                    if ~quiet_mode
+                        fprintf('[WARNING] Detected object at (%.1f, %.1f) does not qualify as a washer (%s). Ignoring.\n', ...
+                            cand.x, cand.y, reason_str);
+                    end
+
+                    rej_entry = struct( ...
+                        'area', cand.area, ...
+                        'x', cand.x, ...
+                        'y', cand.y, ...
+                        'bbox', cand.bbox, ...
+                        'pixel_idx', cand.pixel_idx, ...
+                        'rgb_mean', cand.rgb_mean, ...
+                        'color_name', c_name, ...
+                        'quantized_rgb', q_color, ...
+                        'color_distance', color_dist, ...
+                        'reason', reason_str);
+                    rejected_objects(end + 1) = rej_entry; %#ok<AGROW>
+                    continue;
+                end
+
+                % Valid washer: calculate angle relative to horizontal reference axis
+                ang = image_processing.calculate_angle(ref_point_2, ref_point_1, [cand.x, cand.y]);
+                if ang < 0
+                    ang = ang + 360;
+                end
+                snapped_ang = mod(round(ang / 60) * 60, 360);
+
+                val_entry = struct( ...
+                    'area', cand.area, ...
+                    'x', cand.x, ...
+                    'y', cand.y, ...
+                    'bbox', cand.bbox, ...
+                    'pixel_idx', cand.pixel_idx, ...
+                    'rgb_mean', cand.rgb_mean, ...
+                    'color_name', c_name, ...
+                    'quantized_rgb', q_color, ...
+                    'color_distance', color_dist, ...
+                    'angle', ang, ...
+                    'snapped_angle', snapped_ang);
+                valid_washers(end + 1) = val_entry; %#ok<AGROW>
+            end
+
+            % 4. Enforce maximum washer count (must have at least 1 empty space on 6-slot board)
+            num_valid = numel(valid_washers);
+            if num_valid >= 6 || num_valid > max_washers
+                error('VisionSystem:TooManyWashers', ...
+                    'Detected %d washers on the 6-position board (maximum allowed is %d; at least one empty space is required to solve).', ...
+                    num_valid, max_washers);
+            end
+
+            % 5. Map valid washers to nearest 60° slots
+            for k = 1:num_valid
+                [~, slot_idx] = min(abs(obj.angles - valid_washers(k).snapped_angle));
+                slot_colors{slot_idx} = valid_washers(k).color_name;
+            end
+
+            % Update GameState
+            if ~isempty(obj.game_state)
+                obj.game_state.images = imgs;
+                obj.game_state.detected_objects = valid_washers;
+            end
+        end
+
+        function [is_verified, detected_at_zero, slot_colors, valid_washers] = verify_slot_at_zero(obj, frame, bg_frame, expected_color, context_label)
+            % VERIFY_SLOT_AT_ZERO Re-reads the board with CV and verifies that the
+            % slot at 0° (slot 1) matches expected_color ('empty' after pickup, or
+            % the placed washer color after drop). Displays a terminal error and throws
+            % if verification fails.
+            if nargin < 5 || isempty(context_label)
+                context_label = 'CV verification';
+            end
+
+            expected_clean = lower(strtrim(char(expected_color)));
+            [slot_colors, valid_washers, ~, ~] = obj.read_board(frame, bg_frame, true);
+            detected_at_zero = lower(strtrim(char(slot_colors{1})));
+
+            is_verified = strcmp(detected_at_zero, expected_clean);
+            if ~is_verified
+                fprintf('[CV VERIFICATION ERROR] %s failed at 0°: expected "%s", but CV detected "%s". Stopping execution.\n', ...
+                    context_label, expected_clean, detected_at_zero);
+                error('VisionSystem:VerificationFailed', ...
+                    '%s failed at 0°: expected "%s", but CV detected "%s".', ...
+                    context_label, expected_clean, detected_at_zero);
+            else
+                fprintf('[CV VERIFICATION] %s verified at 0°: slot reads "%s" as expected.\n', ...
+                    context_label, detected_at_zero);
+            end
+        end
+    end
+end

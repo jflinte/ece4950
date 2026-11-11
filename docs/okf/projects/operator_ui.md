@@ -1,9 +1,9 @@
 ---
 type: "Project"
 title: "Washer Sorting Operator Interface"
-description: "Interactive operator UI stub and state management system for real-time washer detection, radial configuration tables, circular linked list representations, and solver integration."
-timestamp: "2026-11-09T14:55:00Z"
-tags: ["operator-ui", "matlab-app", "circular-linked-list", "game-state", "washer-sorting", "turntable"]
+description: "Interactive operator UI and modular OOP backend for real-time washer detection, JSON configuration management, 0° piece movement, step-by-step CV verification, and simulation."
+timestamp: "2026-11-10T23:25:00Z"
+tags: ["operator-ui", "matlab-app", "circular-linked-list", "game-state", "washer-sorting", "turntable", "modular-backend", "simulation"]
 ---
 
 # Washer Sorting Operator Interface (`app.m`)
@@ -86,9 +86,16 @@ The interface implements a simplified two-pane layout matching `example_ui.png`:
 
 ## Verification & Testing
 
-The operator interface and linked list representations are verified by automated test suites:
+The operator interface, modular OOP backend, and linked list representations are verified by automated test suites:
 
-- **`test_ui_and_linked_list.m`**:
+- **`test_modular_backend.m` (Issue #5)**:
+  - Test 1: JSON configuration loader (`ConfigManager`) and `config_simulation.json` canonical RGB triplets (`red: [160, 50, 35]`, `green: [100, 150, 140]`, `blue: [30, 50, 110]`, `yellow: [190, 160, 80]`, `black: [15, 15, 15]`), washer qualification parameters, and simulation timing options (`rotate_board_ms: 300`, `move_arm_ms: 300`, `activate_magnet_ms: 10`).
+  - Test 2: `GameState` single source of truth for washer colors and `"Not Read"` startup state.
+  - Test 3: Simulation mode random washer initialization, terminal warnings on non-qualifying blobs (`BoardController`, `VisionSystem`), and valid washer overlay filtering.
+  - Test 4: Error thrown (`VisionSystem:TooManyWashers`) when `>= 6` washers are detected.
+  - Test 5: `SOLVE BOARD` validation, `0°` piece movement (`MoveExecutor`, `rotate_board`, `activate_magnet`, `move_arm`), post-pickup and post-drop CV verification, total solve time reporting, `CURRENT CONFIG` update, and `NEW CONFIG` reset.
+  - Test 6: CV verification failure error (`VisionSystem:VerificationFailed`) and execution stop on mismatch.
+- **`test_ui_and_linked_list.m` (Issue #3)**:
   - Test 1: Pair formatting and parsing (`format_pair`, `parse_pair`).
   - Test 2: Circular linked list generation, cyclic wrapping (`next`/`prev`), and arrow chains.
   - Test 3: UI layout, component existence (`uitable`, `ax_video`, `btn_read`, `btn_solve`).

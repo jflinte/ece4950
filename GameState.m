@@ -2,6 +2,7 @@
 % Central state container for the washer sorting application.
 % Manages hardware camera streams, detected CV objects, board configurations,
 % circular linked list graph representations, and washer algorithm solver results.
+% Acts as the single source of truth for washer colors and quantization values.
 
 classdef GameState < handle
     properties
@@ -12,15 +13,93 @@ classdef GameState < handle
         available_positions = [0, 60, 120, 180, 240, 300]
         available_colors = []
 
-        % Enhanced properties for Issue #3
+        % Enhanced properties for Issue #3 & Issue #5
         current_configuration = []
         default_color_pool = {'red', 'green', 'blue', 'yellow', 'black', 'empty'}
         initial_linked_list = struct()
         final_linked_list = struct()
         solve_result = struct()
+
+        % Issue #5: Single source of truth for color quantization & configuration
+        color_names = {'red', 'green', 'blue', 'yellow', 'black'}
+        color_map = []
+        config = []
     end
 
     methods
+        function obj = GameState(config_input)
+            % GAMESTATE Construct a GameState instance, optionally from a ConfigManager or JSON path.
+            if nargin < 1 || isempty(config_input)
+                if exist('ConfigManager', 'class') == 8 && ~isempty(ConfigManager.resolve_config_path('config_simulation.json'))
+                    cfg = ConfigManager();
+                    obj.initialize_from_config(cfg);
+                else
+                    obj.set_default_colors();
+                end
+            else
+                if isa(config_input, 'ConfigManager')
+                    obj.initialize_from_config(config_input);
+                elseif exist('ConfigManager', 'class') == 8
+                    cfg = ConfigManager(config_input);
+                    obj.initialize_from_config(cfg);
+                else
+                    obj.set_default_colors();
+                end
+            end
+        end
+
+        function set_default_colors(obj)
+            % SET_DEFAULT_COLORS Initializes canonical colors if ConfigManager is absent.
+            obj.color_names = {'red', 'green', 'blue', 'yellow', 'black'};
+            obj.available_colors = [
+                160,  50,  35;
+                100, 150, 140;
+                 30,  50, 110;
+                190, 160,  80;
+                 15,  15,  15
+            ];
+            obj.default_color_pool = {'red', 'green', 'blue', 'yellow', 'black', 'empty'};
+            obj.color_map = containers.Map( ...
+                obj.color_names, ...
+                {[160, 50, 35], [100, 150, 140], [30, 50, 110], [190, 160, 80], [15, 15, 15]});
+            obj.current_configuration = repmat({'Not Read'}, 6, 1);
+            obj.desired_configuration = repmat({'Select Washer'}, 6, 1);
+        end
+
+        function initialize_from_config(obj, cfg)
+            % INITIALIZE_FROM_CONFIG Populates GameState from a ConfigManager instance.
+            obj.config = cfg;
+            if ~isempty(cfg.board_geometry) && isfield(cfg.board_geometry, 'angles')
+                obj.available_positions = cfg.board_geometry.angles;
+            end
+            [c_mat, c_names] = cfg.get_color_matrix();
+            obj.available_colors = c_mat;
+            obj.color_names = c_names;
+            obj.default_color_pool = cfg.default_color_pool;
+            obj.color_map = cfg.get_color_map();
+            obj.current_configuration = repmat({'Not Read'}, numel(obj.available_positions), 1);
+            obj.desired_configuration = repmat({'Select Washer'}, numel(obj.available_positions), 1);
+        end
+
+        function [c_mat, c_names] = get_quantization_colors(obj)
+            % GET_QUANTIZATION_COLORS Returns canonical RGB matrix and color names from GameState.
+            if isempty(obj.available_colors) || isempty(obj.color_names)
+                obj.set_default_colors();
+            end
+            c_mat = obj.available_colors;
+            c_names = obj.color_names;
+        end
+
+        function tf = is_board_read(obj)
+            % IS_BOARD_READ Returns true if current_configuration has been populated by READ BOARD.
+            if isempty(obj.current_configuration)
+                tf = false;
+                return;
+            end
+            tf = ~any(strcmpi(strtrim(obj.current_configuration), 'Not Read')) && ...
+                 ~any(strcmpi(strtrim(obj.current_configuration), 'notread'));
+        end
+
         function [ll_init, ll_final] = update_linked_lists(obj)
             % UPDATE_LINKED_LISTS Synchronizes initial_linked_list and
             % final_linked_list from current_configuration and desired_configuration.
@@ -106,6 +185,7 @@ classdef GameState < handle
             %   'Red'          -> 'red', default_angle
             %   'empty'        -> 'empty', default_angle
             %   '(empty, 240)' -> 'empty', 240
+            %   'Not Read'     -> 'empty', default_angle
 
             if nargin < 2 || isempty(default_angle)
                 default_angle = 0;
@@ -147,7 +227,8 @@ classdef GameState < handle
             end
 
             val_str = strtrim(char(val));
-            if strcmpi(val_str, 'Select Washer') || strcmpi(val_str, 'selectwasher')
+            if strcmpi(val_str, 'Select Washer') || strcmpi(val_str, 'selectwasher') || ...
+               strcmpi(val_str, 'Not Read') || strcmpi(val_str, 'notread')
                 color = 'empty';
                 angle = default_angle;
                 return;
@@ -189,29 +270,6 @@ classdef GameState < handle
         function ll = to_circular_linked_list(config, angles, varargin)
             % TO_CIRCULAR_LINKED_LIST Converts various board configuration
             % representations into a standardized circular linked list struct.
-            %
-            % Inputs:
-            %   config - Any of:
-            %            * 6-element cell array of colors or '(color, angle)' strings
-            %            * containers.Map (angle -> color)
-            %            * struct with fields 'x0', 'x60', etc. or '0', '60', etc.
-            %            * N-by-2 cell array ({angle, color} or {color, angle})
-            %            * N-by-3 cell array ({pos, current, new}) with optional col_idx
-            %            * GameState object
-            %            * struct array of detected objects with .color_name and .angle
-            %   angles - Optional 1x6 vector of radial positions (default: [0, 60, 120, 180, 240, 300])
-            %   varargin{1} - Optional column index for N-by-3 cell arrays (e.g. 2 for current, 3 for new)
-            %
-            % Returns:
-            %   ll struct with:
-            %     ll.angles          - 1x6 numeric array
-            %     ll.colors          - 1x6 cell array of lowercase color strings
-            %     ll.pairs           - 1x6 cell array of canonical '(color, angle)' strings
-            %     ll.nodes           - 1x6 struct array with cyclic .next / .prev links
-            %     ll.chain           - Arrow-separated string starting at index 1 (0°)
-            %     ll.get_chain_from  - Function handle to format chain from any washer or reference
-            %     ll.position_struct - Struct with fields x0, x60, x120, x180, x240, x300
-            %     ll.angle_map       - containers.Map mapping angles to color strings
 
             if nargin < 2 || isempty(angles)
                 angles = [0, 60, 120, 180, 240, 300];
@@ -307,7 +365,6 @@ classdef GameState < handle
                     for r = 1:num_rows
                         val1 = config{r, 1};
                         val2 = config{r, 2};
-                        % Check if val1 has angle digits
                         has_digits1 = ~isempty(regexp(char(val1), '\d+', 'once'));
                         if has_digits1
                             ang_digits = regexprep(char(val1), '[^0-9]', '');
@@ -331,7 +388,6 @@ classdef GameState < handle
                     if ~isempty(varargin) && isnumeric(varargin{1})
                         col_idx = varargin{1};
                     else
-                        % Auto-detect column: use Col 2 (CURRENT) if populated, else Col 3 (NEW)
                         col_idx = 2;
                     end
                     for r = 1:min(num_rows, N)
@@ -412,12 +468,6 @@ classdef GameState < handle
         function chain = format_chain_from(ll, ref, mode)
             % FORMAT_CHAIN_FROM Returns arrow-separated chain starting from
             % a specified washer color, angle, or index.
-            %
-            % Inputs:
-            %   ll   - Circular linked list struct from to_circular_linked_list
-            %   ref  - Color string (e.g. 'red'), angle (e.g. 180), or index (1 to N)
-            %   mode - 'direct' (default, starts directly with ref washer)
-            %          or 'relative' / 'readme' (starts with washer preceding ref)
 
             if nargin < 3 || isempty(mode)
                 mode = 'direct';
@@ -439,7 +489,6 @@ classdef GameState < handle
                 if ~isempty(match)
                     idx = match;
                 else
-                    % Try matching digits in string
                     d = regexprep(ref_str, '[^0-9]', '');
                     if ~isempty(d)
                         ang = str2double(d);
@@ -450,14 +499,11 @@ classdef GameState < handle
 
             ordered = cell(1, N);
             if mode == "relative" || mode == "readme"
-                % Convention in washer_algorithm.m / README:
-                % Item preceding ref comes first, followed by ref
                 for k = 1:N
                     pos = 1 + mod(idx - 1 + (k - 2), N);
                     ordered{k} = ll.colors{pos};
                 end
             else
-                % Direct sequential traversal starting at idx
                 for k = 1:N
                     pos = 1 + mod(idx - 1 + (k - 1), N);
                     ordered{k} = ll.colors{pos};
@@ -471,31 +517,26 @@ classdef GameState < handle
             % GET_AVAILABLE_COLORS Computes remaining available colors for NEW CONFIG
             % based on original colors (current_colors, defaulting to red, green,
             % blue, yellow, black, empty) and colors already used in new_colors.
-            %
-            % Inputs:
-            %   current_colors - 6-element cell array of current slot colors (optional)
-            %   new_colors     - 6-element cell array of NEW CONFIG values (optional)
-            %   active_row     - Optional row index currently being edited (excluded from used)
-            %
-            % Outputs:
-            %   avail_list         - Cell array starting with 'Select Washer' followed by
-            %                        unique available colors in canonical order
-            %   remaining_multiset - Cell array of all remaining unassigned color instances
 
             default_pool = {'red', 'green', 'blue', 'yellow', 'black', 'empty'};
 
-            % Determine base multiset from current_colors if valid, else default_pool
+            % Determine base multiset from current_colors if valid (and read), else default_pool
             base_pool = default_pool;
             if nargin >= 1 && ~isempty(current_colors) && iscell(current_colors)
                 parsed_curr = cell(1, numel(current_colors));
                 valid_count = 0;
                 for i = 1:numel(current_colors)
                     raw_val = current_colors{i};
-                    if ~isempty(raw_val) && ~strcmpi(strtrim(char(raw_val)), 'Select Washer')
-                        [c_i, ~] = GameState.parse_pair(raw_val, 0);
-                        if ~isempty(c_i)
-                            valid_count = valid_count + 1;
-                            parsed_curr{valid_count} = c_i;
+                    if ~isempty(raw_val)
+                        raw_str = strtrim(char(raw_val));
+                        if ~strcmpi(raw_str, 'Select Washer') && ...
+                           ~strcmpi(raw_str, 'Not Read') && ...
+                           ~strcmpi(raw_str, 'notread')
+                            [c_i, ~] = GameState.parse_pair(raw_val, 0);
+                            if ~isempty(c_i)
+                                valid_count = valid_count + 1;
+                                parsed_curr{valid_count} = c_i;
+                            end
                         end
                     end
                 end

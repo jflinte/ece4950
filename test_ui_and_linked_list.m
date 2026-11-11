@@ -142,10 +142,10 @@ function test_ui_and_linked_list()
     assert(isequal(uit.Data(:, 1), expected_pos_col), 'Column 1 (POS) must list 0°..300°');
     assert(isequal(uit.ColumnEditable, [false, false, true]), 'ColumnEditable must be [false, false, true]');
 
-    % Verify CURRENT displays only color names and NEW CONFIG initializes to "Select Washer"
+    % Verify CURRENT initializes to "Not Read" (or valid color name) and NEW CONFIG initializes to "Select Washer"
     for r = 1:6
-        assert(ismember(uit.Data{r, 2}, {'red', 'green', 'blue', 'yellow', 'black', 'empty'}), ...
-            sprintf('CURRENT row %d should contain only color name, got "%s"', r, uit.Data{r, 2}));
+        assert(ismember(uit.Data{r, 2}, {'Not Read', 'red', 'green', 'blue', 'yellow', 'black', 'empty'}), ...
+            sprintf('CURRENT row %d should initialize to "Not Read" or color name, got "%s"', r, uit.Data{r, 2}));
         assert(strcmp(uit.Data{r, 3}, 'Select Washer'), ...
             sprintf('NEW CONFIG row %d should initialize to "Select Washer", got "%s"', r, uit.Data{r, 3}));
     end
