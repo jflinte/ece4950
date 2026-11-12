@@ -1,0 +1,8 @@
+ArduinoPinHandleMap.o: \
+ C:/ProgramData/MATLAB/SupportPackages/R2026a/toolbox/target/supportpackages/arduinobase/src/ArduinoPinHandleMap.cpp \
+ C:/Users/mikey/ONEDRI~1/DOCUME~1/GitHub/SENIOR~1/ece4950/SpringMotorModel_1__ert_rtw/rtwtypes.h \
+ C:/PROGRA~1/MATLAB/R2026a/extern/include/tmwtypes.h
+
+C:/Users/mikey/ONEDRI~1/DOCUME~1/GitHub/SENIOR~1/ece4950/SpringMotorModel_1__ert_rtw/rtwtypes.h:
+
+C:/PROGRA~1/MATLAB/R2026a/extern/include/tmwtypes.h:

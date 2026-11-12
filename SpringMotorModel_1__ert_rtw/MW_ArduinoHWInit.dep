@@ -1,0 +1,53 @@
+MW_ArduinoHWInit.o: \
+ C:/ProgramData/MATLAB/SupportPackages/R2026a/toolbox/target/supportpackages/arduinotarget/src/MW_ArduinoHWInit.cpp \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/Arduino.h \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/binary.h \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/WCharacter.h \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/WString.h \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/HardwareSerial.h \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/Stream.h \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/Print.h \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/Printable.h \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/USBAPI.h \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/Arduino.h \
+ C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/variants/mega/pins_arduino.h \
+ C:/ProgramData/MATLAB/SupportPackages/R2026a/toolbox/target/supportpackages/arduinobase/include/io_wrappers.h \
+ C:/ProgramData/MATLAB/SupportPackages/R2026a/toolbox/target/supportpackages/arduinobase/include/peripheralIncludes.h \
+ C:/Users/mikey/ONEDRI~1/DOCUME~1/GitHub/SENIOR~1/ece4950/SpringMotorModel_1__ert_rtw/rtwtypes.h \
+ C:/PROGRA~1/MATLAB/R2026a/extern/include/tmwtypes.h \
+ C:/ProgramData/MATLAB/SupportPackages/R2026a/toolbox/target/supportpackages/arduinotarget/scheduler/include/arduinoAVRScheduler.h \
+ C:/ProgramData/MATLAB/SupportPackages/R2026a/toolbox/target/supportpackages/arduinotarget/include/MW_ArduinoHWInit.h
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/Arduino.h:
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/binary.h:
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/WCharacter.h:
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/WString.h:
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/HardwareSerial.h:
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/Stream.h:
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/Print.h:
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/Printable.h:
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/USBAPI.h:
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/cores/arduino/Arduino.h:
+
+C:\ProgramData\MATLAB\SupportPackages\R2026a\aCLI\data\packages\arduino/hardware/avr/1.8.3/variants/mega/pins_arduino.h:
+
+C:/ProgramData/MATLAB/SupportPackages/R2026a/toolbox/target/supportpackages/arduinobase/include/io_wrappers.h:
+
+C:/ProgramData/MATLAB/SupportPackages/R2026a/toolbox/target/supportpackages/arduinobase/include/peripheralIncludes.h:
+
+C:/Users/mikey/ONEDRI~1/DOCUME~1/GitHub/SENIOR~1/ece4950/SpringMotorModel_1__ert_rtw/rtwtypes.h:
+
+C:/PROGRA~1/MATLAB/R2026a/extern/include/tmwtypes.h:
+
+C:/ProgramData/MATLAB/SupportPackages/R2026a/toolbox/target/supportpackages/arduinotarget/scheduler/include/arduinoAVRScheduler.h:
+
+C:/ProgramData/MATLAB/SupportPackages/R2026a/toolbox/target/supportpackages/arduinotarget/include/MW_ArduinoHWInit.h:
