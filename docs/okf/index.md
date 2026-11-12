@@ -2,7 +2,7 @@
 type: "RootIndex"
 title: "Research Knowledge Base"
 description: "Index of ECE 4950 research documents."
-timestamp: "2026-11-12T20:56:56Z"
+timestamp: "2026-11-12T21:11:27Z"
 okf_version: "0.2"
 ---
 

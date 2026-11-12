@@ -22,3 +22,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-10T23:25:00Z: Updated operator_ui.md with Issue #5 modular OOP backend, JSON config, 0-degree piece movement, CV verification, and simulation mode
 
 - 2026-11-12T20:55:37Z: Document CV tuner configuration and calibration saving
+
+- 2026-11-12T21:11:27Z: Move CV tuner color editor and save control to a popup

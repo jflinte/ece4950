@@ -2,6 +2,26 @@
     tests = functiontests(localfunctions);
 end
 
+function testPopupLifecycle(testCase)
+    fig = cv_tuner('synthetic');
+    cleanupFigure = onCleanup(@() closeIfValid(fig)); %#ok<NASGU>
+    button = findall(fig, 'Tag', 'openColors');
+    verifyNotEmpty(testCase, button);
+    button.ButtonPushedFcn(button, []);
+    popup = findall(groot, 'Tag', 'cvTunerColors');
+    verifyNumElements(testCase, popup, 1);
+    colors = findall(popup, 'Tag', 'canonicalColors');
+    colors.Data{1, 2} = 42;
+    colors.CellEditCallback(colors, []);
+    close(popup);
+    button.ButtonPushedFcn(button, []);
+    popup = findall(groot, 'Tag', 'cvTunerColors');
+    colors = findall(popup, 'Tag', 'canonicalColors');
+    verifyEqual(testCase, colors.Data{1, 2}, 42);
+    close(fig);
+    verifyFalse(testCase, isvalid(popup));
+end
+
 function testLoadsEditsAndSavesConfig(testCase)
     path = [tempname, '.json'];
     data = jsondecode(fileread(fullfile('configs', 'app', 'config_simulation.json')));
@@ -12,7 +32,10 @@ function testLoadsEditsAndSavesConfig(testCase)
     cleanupFile = onCleanup(@() deleteIfExists(path)); %#ok<NASGU>
     [fig, state] = cv_tuner('synthetic', path);
     cleanupFigure = onCleanup(@() closeIfValid(fig)); %#ok<NASGU>
-    colors = findall(fig, 'Tag', 'canonicalColors');
+    openButton = findall(fig, 'Tag', 'openColors');
+    openButton.ButtonPushedFcn(openButton, []);
+    popup = findall(groot, 'Tag', 'cvTunerColors');
+    colors = findall(popup, 'Tag', 'canonicalColors');
     verifyEqual(testCase, colors.Data{1, 2}, 11);
     verifyEqual(testCase, findall(fig, 'Tag', 'areaMin').Value, 1234);
     colors.Data{1, 2} = 42;
@@ -36,7 +59,7 @@ function testLoadsEditsAndSavesConfig(testCase)
     field.Value = 77;
     field = findall(fig, 'Tag', 'iouThreshold');
     field.Value = 0.4;
-    saveButton = findall(fig, 'Tag', 'saveConfig');
+    saveButton = findall(popup, 'Tag', 'saveConfig');
     saveButton.ButtonPushedFcn(saveButton, []);
     saved = jsondecode(fileread(path));
     verifyEqual(testCase, saved.canonical_colors.red(:)', [42 22 33]);
@@ -49,9 +72,12 @@ end
 function testCreatesNewConfigAndReusesPath(testCase)
     fig = cv_tuner('synthetic');
     cleanupFigure = onCleanup(@() closeIfValid(fig)); %#ok<NASGU>
-    button = findall(fig, 'Tag', 'saveConfig');
+    openButton = findall(fig, 'Tag', 'openColors');
+    openButton.ButtonPushedFcn(openButton, []);
+    popup = findall(groot, 'Tag', 'cvTunerColors');
+    button = findall(popup, 'Tag', 'saveConfig');
     button.ButtonPushedFcn(button, []);
-    status = findall(fig, 'Tag', 'configStatus').Text;
+    status = findall(popup, 'Tag', 'configStatus').Text;
     verifyTrue(testCase, startsWith(status, 'Saved: '));
     path = extractAfter(status, 'Saved: ');
     cleanupFile = onCleanup(@() deleteIfExists(path)); %#ok<NASGU>
@@ -61,7 +87,7 @@ function testCreatesNewConfigAndReusesPath(testCase)
     field = findall(fig, 'Tag', 'areaMin');
     field.Value = 2222;
     button.ButtonPushedFcn(button, []);
-    verifyEqual(testCase, findall(fig, 'Tag', 'configStatus').Text, status);
+    verifyEqual(testCase, findall(popup, 'Tag', 'configStatus').Text, status);
     saved = jsondecode(fileread(path));
     verifyEqual(testCase, saved.washer_qualification.area_min, 2222);
 end

@@ -8,7 +8,7 @@
 
 ## CV tuner configuration
 
-Run cv_tuner('synthetic', 'configs/app/config_simulation.json') to calibrate using a specific JSON file; replace 'synthetic' with a camera object or name, or use [] for automatic camera selection. Edit the area, color-distance and IoU thresholds and the canonical RGB table, then select **Save Config**. Saving updates that file and retains its other configuration fields. Run cv_tuner('synthetic') without a config path to start from application defaults and create a new uniquely named JSON in configs/app/ on first save. Edited colors are used on the next **Read Image**.
+Run cv_tuner('synthetic', 'configs/app/config_simulation.json') to calibrate using a specific JSON file; replace 'synthetic' with a camera object or name, or use [] for automatic camera selection. Edit the area, color-distance and IoU thresholds in the tuner. Select **Colors / Save** to open the RGB editor, then select **Save Config** in that window. Saving updates that file and retains its other configuration fields. Run cv_tuner('synthetic') without a config path to start from application defaults and create a new uniquely named JSON in configs/app/ on first save. Edited colors are used on the next **Read Image**.
 
 ## Architecture
 - Initialize
