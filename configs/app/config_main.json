@@ -2,11 +2,31 @@
   "execution_mode": "hardware",
   "simulation": false,
   "canonical_colors": {
-    "red": [160, 50, 35],
-    "green": [100, 150, 140],
-    "blue": [30, 50, 110],
-    "yellow": [190, 160, 80],
-    "black": [15, 15, 15]
+    "red": [
+      160,
+      65,
+      60
+    ],
+    "green": [
+      90,
+      150,
+      140
+    ],
+    "blue": [
+      65,
+      100,
+      145
+    ],
+    "yellow": [
+      190,
+      145,
+      30
+    ],
+    "black": [
+      50,
+      55,
+      55
+    ]
   },
   "color_order": [
     "red",
@@ -24,8 +44,8 @@
     "empty"
   ],
   "washer_qualification": {
-    "area_min": 4000,
-    "area_max": 6500,
+    "area_min": 3500,
+    "area_max": 5000,
     "color_threshold": 350,
     "max_washers": 5
   },
@@ -45,7 +65,14 @@
     "activate_magnet_ms": 10
   },
   "board_geometry": {
-    "angles": [0, 60, 120, 180, 240, 300],
+    "angles": [
+      0,
+      60,
+      120,
+      180,
+      240,
+      300
+    ],
     "image_width": 640,
     "image_height": 480,
     "board_radius": 185,
