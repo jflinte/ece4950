@@ -6,6 +6,10 @@
     - Software is faster than hardware, so go through exhaustive number of permutations to reach approximate optimum solution. A 100, 200, or even 700 ms delay is insignificant compared to the time required for washer movement (I would guess)
     - A washer has to be at postion 0 degrees to be moved, so the starting position should favor washers already near 0
 
+## CV tuner configuration
+
+Run cv_tuner('synthetic', 'configs/app/config_simulation.json') to calibrate using a specific JSON file; replace 'synthetic' with a camera object or name, or use [] for automatic camera selection. Edit the area, color-distance and IoU thresholds and the canonical RGB table, then select **Save Config**. Saving updates that file and retains its other configuration fields. Run cv_tuner('synthetic') without a config path to start from application defaults and create a new uniquely named JSON in configs/app/ on first save. Edited colors are used on the next **Read Image**.
+
 ## Architecture
 - Initialize
     - UI

@@ -1,4 +1,4 @@
-function varargout = cv_tuner(cam_input)
+function varargout = cv_tuner(cam_input, config_path)
 % CV_TUNER Standalone Computer Vision Tuner & Calibration UI Application
 % =========================================================================
 % ECE 4950 - Milestone / Final Design CV Calibration Tool
@@ -7,6 +7,7 @@ function varargout = cv_tuner(cam_input)
 %   cv_tuner                % Open CV Tuner (auto-detects webcam, fallback to synthetic)
 %   cv_tuner('synthetic')   % Open CV Tuner using the synthetic test board generator
 %   cv_tuner(cam_obj)       % Open CV Tuner with a custom webcam or camera struct
+%   cv_tuner('synthetic', config_path) % Load calibration from JSON
 %   fig = cv_tuner(...)     % Return figure handle
 %
 % Features:
@@ -35,15 +36,15 @@ function varargout = cv_tuner(cam_input)
     delete(findall(groot, 'Type', 'figure', 'Name', 'Computer Vision Tuner'));
 
     %% 1. INITIALIZE DATA & GAMESTATE
-    red    = [160,  50,  35];
-    green  = [100, 150, 140];
-    blue   = [ 30,  50, 110];
-    yellow = [190, 160,  80];
-    black  = [  0,   0,   0];
-    white  = [255, 255, 255];
-
-    color_names = {'Red', 'Green', 'Blue', 'Yellow', 'Black', 'White'};
-    color_matrix = [red; green; blue; yellow; black; white];
+    if nargin < 2 || isempty(config_path)
+        config_path = '';
+        config = ConfigManager();
+    else
+        config = ConfigManager(config_path);
+        config_path = config.config_file;
+    end
+    [color_matrix, color_names] = config.get_color_matrix();
+    saved_colors = color_matrix;
 
     if exist('GameState', 'class') == 8
         gameState = GameState();
@@ -127,7 +128,7 @@ function varargout = cv_tuner(cam_input)
 
     %% 3. CREATE UI FIGURE & LAYOUT
     fig = uifigure('Name', 'Computer Vision Tuner', ...
-        'Position', [60, 50, 1340, 780], ...
+        'Position', [60, 50, 1640, 780], ...
         'Color', [0.94, 0.94, 0.94], ...
         'Resize', 'on');
 
@@ -241,22 +242,22 @@ function varargout = cv_tuner(cam_input)
     % Tuning edit fields
     uilabel(pnl_tuning, 'Text', 'Area Min (px²):', 'Position', [15, 250, 100, 22]);
     num_area_min = uieditfield(pnl_tuning, 'numeric', ...
-        'Value', 4000, 'Position', [120, 250, 80, 22], ...
+        'Value', config.washer_qualification.area_min, 'Tag', 'areaMin', 'Position', [120, 250, 80, 22], ...
         'ValueChangedFcn', @(~, ~) on_tuning_param_changed());
 
     uilabel(pnl_tuning, 'Text', 'Area Max (px²):', 'Position', [225, 250, 100, 22]);
     num_area_max = uieditfield(pnl_tuning, 'numeric', ...
-        'Value', 6500, 'Position', [330, 250, 80, 22], ...
+        'Value', config.washer_qualification.area_max, 'Tag', 'areaMax', 'Position', [330, 250, 80, 22], ...
         'ValueChangedFcn', @(~, ~) on_tuning_param_changed());
 
     uilabel(pnl_tuning, 'Text', 'Color Threshold:', 'Position', [15, 215, 100, 22]);
     num_color_thresh = uieditfield(pnl_tuning, 'numeric', ...
-        'Value', 350, 'Position', [120, 215, 80, 22], ...
+        'Value', config.washer_qualification.color_threshold, 'Tag', 'colorThreshold', 'Position', [120, 215, 80, 22], ...
         'ValueChangedFcn', @(~, ~) on_tuning_param_changed());
 
     uilabel(pnl_tuning, 'Text', 'IoU Threshold:', 'Position', [225, 215, 100, 22]);
     num_iou = uieditfield(pnl_tuning, 'numeric', ...
-        'Value', 0.25, 'Limits', [0, 1], 'Position', [330, 215, 80, 22]);
+        'Value', config.cv_pipeline.iou_threshold, 'Tag', 'iouThreshold', 'Limits', [0, 1], 'Position', [330, 215, 80, 22]);
 
     % Motor alignment controls
     uilabel(pnl_tuning, 'Text', 'Motor Alignment (Simulink):', ...
@@ -372,6 +373,23 @@ function varargout = cv_tuner(cam_input)
         'FontAngle', 'italic', ...
         'Position', [20, 8, 900, 20]);
 
+    % Editable RGB references in quantization order.
+    pnl_colors = uipanel(fig, 'Title', 'Canonical Colors (RGB)', ...
+        'FontSize', 12, 'FontWeight', 'bold', 'Position', [1335, 405, 285, 355]);
+    color_data = [reshape(color_names, [], 1), num2cell(color_matrix)];
+    tbl_colors = uitable(pnl_colors, 'Tag', 'canonicalColors', ...
+        'Position', [10, 75, 265, 245], 'Data', color_data, ...
+        'ColumnName', {'Color', 'R', 'G', 'B'}, ...
+        'ColumnEditable', [false true true true], ...
+        'ColumnWidth', {80, 50, 50, 50}, 'RowName', [], ...
+        'CellEditCallback', @(src, event) on_colors_changed(src, event));
+    uibutton(pnl_colors, 'push', 'Text', 'Save Config', 'Tag', 'saveConfig', ...
+        'Position', [10, 38, 120, 28], ...
+        'ButtonPushedFcn', @(~, ~) on_save_config());
+    lbl_config_status = uilabel(pnl_colors, 'Tag', 'configStatus', ...
+        'Text', 'RGB values: integers 0-255', 'WordWrap', 'on', ...
+        'Position', [10, 5, 265, 30]);
+
     %% 4. VIDEO STREAMING TIMER SETUP
     vidTimer = timer(...
         'ExecutionMode', 'fixedSpacing', ...
@@ -399,6 +417,71 @@ function varargout = cv_tuner(cam_input)
     end
 
     %% 5. CALLBACKS & PIPELINE FUNCTIONS
+
+    function on_colors_changed(src, ~)
+        try
+            values = cell2mat(src.Data(:, 2:4));
+            if ~isnumeric(values) || ~isreal(values) || any(~isfinite(values(:))) || ...
+                    any(values(:) < 0 | values(:) > 255 | values(:) ~= fix(values(:)))
+                error('cv_tuner:InvalidRGB', 'RGB values must be integers from 0 to 255.');
+            end
+            saved_colors = values;
+            gameState.available_colors = values;
+            assignin('base', 'gameState', gameState);
+            lbl_config_status.Text = 'Colors updated for the next read.';
+        catch
+            src.Data(:, 2:4) = num2cell(saved_colors);
+            lbl_config_status.Text = 'RGB values must be integers from 0 to 255.';
+        end
+    end
+
+    function on_save_config()
+        temporary_path = '';
+        try
+            if num_area_min.Value > num_area_max.Value || num_area_min.Value < 0 || ...
+                    num_color_thresh.Value < 0
+                error('cv_tuner:InvalidThreshold', 'Check area bounds and color threshold.');
+            end
+            if isempty(config_path)
+                data = config.raw_data;
+                app_dir = fullfile(fileparts(mfilename('fullpath')), 'configs', 'app');
+                target_path = [tempname(app_dir), '.json'];
+            else
+                target_path = config_path;
+                data = jsondecode(fileread(target_path));
+            end
+            if ~isfield(data, 'canonical_colors'), data.canonical_colors = struct(); end
+            if ~isfield(data, 'washer_qualification'), data.washer_qualification = struct(); end
+            if ~isfield(data, 'cv_pipeline'), data.cv_pipeline = struct(); end
+            for color_idx = 1:numel(color_names)
+                data.canonical_colors.(color_names{color_idx}) = saved_colors(color_idx, :);
+            end
+            data.washer_qualification.area_min = num_area_min.Value;
+            data.washer_qualification.area_max = num_area_max.Value;
+            data.washer_qualification.color_threshold = num_color_thresh.Value;
+            data.cv_pipeline.iou_threshold = num_iou.Value;
+            json_text = jsonencode(data, 'PrettyPrint', true);
+            target_dir = fileparts(target_path);
+            if isempty(target_dir), target_dir = pwd; end
+            temporary_path = [tempname(target_dir), '.json'];
+            [fid, message] = fopen(temporary_path, 'w');
+            if fid < 0, error('cv_tuner:SaveFailed', '%s', message); end
+            file_cleanup = onCleanup(@() fclose(fid));
+            bytes = unicode2native(json_text, 'UTF-8');
+            count = fwrite(fid, bytes, 'uint8');
+            if count ~= numel(bytes), error('cv_tuner:SaveFailed', 'Incomplete config write.'); end
+            clear file_cleanup;
+            [ok, message] = movefile(temporary_path, target_path, 'f');
+            if ~ok, error('cv_tuner:SaveFailed', '%s', message); end
+            temporary_path = '';
+            config_path = target_path;
+            lbl_config_status.Text = sprintf('Saved: %s', target_path);
+        catch ME
+            if ~isempty(temporary_path) && isfile(temporary_path), delete(temporary_path); end
+            lbl_config_status.Text = sprintf('Save failed: %s', ME.message);
+            warning('cv_tuner:SaveFailed', '%s', ME.message);
+        end
+    end
 
     % ---------------------------------------------------------------------
     % Update Live Stream (Timer Callback)
@@ -467,11 +550,9 @@ function varargout = cv_tuner(cam_input)
 
             % Execute object detection workflow
             iou_thresh = num_iou.Value;
-            try
-                [objects, images] = image_processing.get_objects_from_image(bg, frame, iou_thresh);
-            catch
-                [objects, images] = image_processing.get_objects_from_image(bg, frame);
-            end
+            pipeline_options = config.cv_pipeline;
+            pipeline_options.iou_threshold = iou_thresh;
+            [objects, images] = image_processing.get_objects_from_image(bg, frame, pipeline_options);
 
             % Ensure fields (pixel_idx, bbox) exist across versions
             [H_f, W_f, ~] = size(frame);
