@@ -31,8 +31,8 @@ The UI uses a modular three-panel display architecture:
 |  - Real-time video timer (~20 Hz)  |                                    |  - Color-matched annotations  |
 +------------------------------------+------------------------------------+-------------------------------+
 |  INTERACTIVE CONTROLS              |  CALIBRATION INSPECTOR             |  TUNING PARAMETERS            |
-|  - [Capture Background]            |  - Selected Object Dropdown/Table  |  - Diff Threshold (px)        |
-|  - [Read Image]                    |  - Centroid (X, Y) Coordinates     |  - Smooth Width (strel disk)  |
+|  - [Capture Background]            |  - Selected Object Dropdown/Table  |  - JSON pipeline settings        |
+|  - [Read Image]                    |  - Centroid (X, Y) Coordinates     |  - Editable canonical RGB  |
 |  - [Pause / Resume Stream]         |  - Area (px²) & Bounding Box       |  - Min / Max Object Area      |
 |  - [Move Motor]                    |  - Raw RGB Mean & Swatch Preview   |  - Color Distance Threshold   |
 |                                    |  - Quantized Color & Swatch        |  - IoU Deduplication Thresh   |
@@ -90,11 +90,19 @@ Color swatches provide visual confirmation comparing the sensor's raw mean RGB c
    - Alpha-blended masks and centroid markers appear on `ax_cv`.
 4. **Inspect & Fine-Tune Thresholds:**
    - Click any washer mask to inspect its area, raw color, and $L_1$ distance.
-   - Adjust `diff_threshold` (sensitivity to board contrast changes) or `smooth_width` (morphological opening size).
+   - Set `diff_threshold` and `smooth_width` in the JSON before launching the tuner.
    - Adjust `Area Min` and `Area Max` to eliminate stray dust or board edge artifacts.
    - Adjust `IoU Threshold` to suppress any duplicate overlapping candidate boxes.
 5. **Motor Verification (Optional):**
    - Click **"Move Motor"** to transmit the calculated target angle to the Simulink motor model (`SpringMotorModel_1_.slx`) when connected.
+
+---
+
+## Configuration and saving
+
+Launch cv_tuner('synthetic', 'configs/app/config_simulation.json') to load a configuration, or pass a camera name, object, or [] as the first argument. The area limits, color distance and IoU thresholds and canonical RGB references initialize from ConfigManager. Edit RGB channels as integers from 0 to 255; the next **Read Image** uses the revised colors. Other CV pipeline settings come from the loaded configuration.
+
+**Save Config** writes the current thresholds and colors while retaining other configuration fields. Without a config argument, the tuner uses application defaults and creates a uniquely named JSON in configs/app/ on the first save; later saves update that file. Invalid RGB edits are rejected and save errors appear in the panel.
 
 ---
 
