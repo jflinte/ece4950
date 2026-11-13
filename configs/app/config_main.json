@@ -65,6 +65,7 @@
     "activate_magnet_ms": 10
   },
   "board_geometry": {
+    "reference_axis_deg": 120,
     "angles": [
       0,
       60,

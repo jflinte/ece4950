@@ -52,7 +52,7 @@ classdef VisionSystem < handle
             cx = img_w / 2;
             cy = img_h / 2;
             ref_point_1 = [cx, cy];
-            ref_offset_deg = 120;
+            ref_offset_deg = obj.config.board_geometry.reference_axis_deg;
             radius = img_w / 2;
             ref_point_2 = [cx + radius * cosd(ref_offset_deg), ...
                cy - radius * sind(ref_offset_deg)];
