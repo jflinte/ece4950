@@ -94,6 +94,14 @@ function test_hardware_controls()
         'set',@model_set,'wait',@wait_seconds);
     transport = SimulinkActuator('test_model',model_api);
     transport.assert_ready();
+    % A connected, running external target can report host status 'external'.
+    model_params.SimulationStatus = 'external';
+    transport.assert_ready();
+    for status = {'stopped','paused','initializing'}
+        model_params.SimulationStatus = status{1};
+        must_fail(@() transport.assert_ready());
+    end
+    model_params.SimulationStatus = 'external';
     for field = {'SimulationMode','SimulationStatus','ExtModeConnected','ExtModeTargetSimStatus'}
         key = field{1}; original = model_params.(key); model_params.(key) = 'invalid';
         must_fail(@() transport.assert_ready()); model_params.(key) = original;
