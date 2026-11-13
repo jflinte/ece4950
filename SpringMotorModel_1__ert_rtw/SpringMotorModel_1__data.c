@@ -9,7 +9,7 @@
  *
  * Model version              : 21
  * Simulink Coder version : 26.1 (R2026a) 20-Nov-2025
- * C source code generated on : Thu Nov 12 18:40:54 2026
+ * C source code generated on : Fri Nov 13 12:18:02 2026
  *
  * Target selection: ert.tlc
  * Note: GRT includes extra infrastructure and instrumentation for prototyping
@@ -57,10 +57,10 @@ P_SpringMotorModel_1__T SpringMotorModel_1__P = {
    */
   0.001,
 
-  /* Expression: 0
+  /* Expression: -87.4685
    * Referenced by: '<Root>/Constant1'
    */
-  0.0,
+  -87.4685,
 
   /* Expression: 4.655270667517297
    * Referenced by: '<Root>/desiredPosition'
@@ -92,10 +92,10 @@ P_SpringMotorModel_1__T SpringMotorModel_1__P = {
    */
   85.0,
 
-  /* Expression: 0
+  /* Expression: 10
    * Referenced by: '<Root>/Constant2'
    */
-  0.0,
+  10.0,
 
   /* Computed Parameter: angular_positionrelative_countC
    * Referenced by: '<S1>/angular_position =  [relative_count//COUNTS_PER_REV] *360 degrees'
