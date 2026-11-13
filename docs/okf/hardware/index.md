@@ -2,9 +2,9 @@
 type: "Index"
 title: "Hardware"
 description: "Index of hardware research documents."
-timestamp: "2026-11-12T21:11:27Z"
+timestamp: "2026-11-13T17:45:34Z"
 ---
 
 # Hardware
 
-No entries yet.
+- [Actuator Hardware Control](./actuator_control.md) — Simulink interfaces, arm calibration, and settling configuration for the board motor, servo arm, and electromagnet.

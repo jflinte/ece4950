@@ -6,8 +6,8 @@ classdef BoardController < handle
     %   - activate_magnet(state)
     %   - move_arm(position)
     %
-    % When hardware is not connected, calling these methods prints the action to
-    % the terminal. In simulation mode, they also dynamically update the simulated
+    % Live commands require a running, connected external-mode model.
+    % In simulation mode, commands dynamically update the simulated
     % board state (rotating slots, picking up washers at 0°, and dropping washers at 0°).
 
     properties
@@ -25,7 +25,7 @@ classdef BoardController < handle
         cumulative_rotation = 0
 
         % Arm and magnet physical/simulated state at 0°
-        arm_position = 'up'     % 'up' or 'down'
+        arm_position = 'up'     % 'up', 'down', or an intermediate numeric angle
         is_magnet_on = false    % true ('on') or false ('off')
         held_washer = 'empty'   % washer color currently held by the magnet arm
 
@@ -37,10 +37,16 @@ classdef BoardController < handle
 
         % Command history log for verification and testing
         command_log = {}
+        actuator = []
+        arm_angle_deg = 10
+    end
+
+    properties (Access = private)
+        command_in_progress = false
     end
 
     methods
-        function obj = BoardController(game_state, config_mgr, cam_input)
+        function obj = BoardController(game_state, config_mgr, cam_input, actuator)
             % BOARDCONTROLLER Initializes hardware camera or simulation turntable.
             if nargin >= 1 && ~isempty(game_state)
                 obj.game_state = game_state;
@@ -61,6 +67,11 @@ classdef BoardController < handle
             end
 
             obj.is_simulation = logical(obj.config.simulation);
+            if nargin >= 4 && ~isempty(actuator)
+                obj.actuator = actuator;
+            else
+                obj.actuator = SimulinkActuator();
+            end
 
             % Handle optional camera override
             if nargin >= 3 && ~isempty(cam_input)
@@ -86,6 +97,8 @@ classdef BoardController < handle
             % Initialize simulation board with random default washer placement
             if obj.is_simulation
                 obj.randomize_board();
+            else
+                obj.move_arm('up');
             end
 
             % Generate or capture initial background frame
@@ -94,7 +107,7 @@ classdef BoardController < handle
         end
 
         function try_connect_camera(obj, cam_name)
-            % TRY_CONNECT_CAMERA Attempts to connect to webcam hardware; falls back to simulation.
+            % TRY_CONNECT_CAMERA Attempts camera capture independently of actuation.
             try
                 if ~isempty(cam_name)
                     obj.cam = webcam(char(cam_name));
@@ -107,9 +120,8 @@ classdef BoardController < handle
                 end
                 obj.is_simulation = false;
             catch ME
-                fprintf('[HARDWARE] Could not connect to webcam (%s). Falling back to simulation mode.\n', ME.message);
+                fprintf('[HARDWARE] Could not connect to webcam (%s). Using synthetic camera frames.\n', ME.message);
                 obj.cam = [];
-                obj.is_simulation = true;
             end
         end
 
@@ -127,6 +139,7 @@ classdef BoardController < handle
             obj.held_washer = 'empty';
             obj.is_magnet_on = false;
             obj.arm_position = 'up';
+            obj.arm_angle_deg = obj.config.arm_thresholds.up_deg;
         end
 
         function set_board_colors(obj, color_list)
@@ -143,36 +156,50 @@ classdef BoardController < handle
         end
 
         function rotate_board(obj, angle_deg)
-            % ROTATE_BOARD Rotates the physical/simulated turntable by angle_deg degrees.
-            % A positive rotation of +60° shifts slot k (at angle_k) to angle_k + 60°,
-            % meaning slot 6 (300°) rotates into slot 1 (0°).
-            angle_deg = round(double(angle_deg));
-            delay_ms = 0;
-            if obj.is_simulation && ~isempty(obj.config) && isprop(obj.config, 'simulation_timing')
-                delay_ms = max(0, double(obj.config.simulation_timing.rotate_board_ms));
+            if ~isa(obj, 'BoardController')
+                [obj, angle_deg] = deal(angle_deg, obj);
             end
-
-            fprintf('[HARDWARE] rotate_board(%d°) [%d ms]\n', angle_deg, round(delay_ms));
-            obj.command_log{end + 1} = struct('action', 'rotate_board', 'value', angle_deg, 'duration_ms', delay_ms);
-
-            obj.cumulative_rotation = mod(obj.cumulative_rotation + angle_deg, 360);
-
-            if obj.is_simulation
-                if delay_ms > 0
-                    pause(delay_ms / 1000);
+            % Relative input becomes an unwrapped absolute live model target.
+            validateattributes(angle_deg, {'numeric'}, {'real','finite','scalar'}, 'rotate_board','angle_deg');
+            angle_deg = double(angle_deg);
+            delay_ms = obj.command_delay('rotate_board');
+            if ~obj.is_simulation
+                try
+                    obj.actuator.assert_ready();
+                    current = obj.actuator.read_parameter('Constant1');
+                    validateattributes(current, {'numeric'}, {'real','finite','scalar'});
+                    target = double(current) + angle_deg;
+                    validateattributes(target, {'numeric'}, {'real','finite','scalar'});
+                catch ME
+                    obj.hardware_error('rotate_board', 'Constant1', ME);
                 end
-                shift_steps = round(angle_deg / 60);
-                obj.world_slots = circshift(obj.world_slots, shift_steps);
+                obj.execute_live('rotate_board', angle_deg, 'Constant1', target, delay_ms);
+            else
+                obj.simulation_command('rotate_board', angle_deg, delay_ms);
+                obj.world_slots = circshift(obj.world_slots, round(angle_deg / 60));
             end
+            obj.cumulative_rotation = mod(obj.cumulative_rotation + angle_deg, 360);
         end
 
         function activate_magnet(obj, state)
+            if ~isa(obj, 'BoardController')
+                [obj, state] = deal(state, obj);
+            end
             % ACTIVATE_MAGNET Turns the electromagnet 'on' or 'off' at 0°.
-            if islogical(state) || isnumeric(state)
+            if (islogical(state) || isnumeric(state)) && isreal(state) && ...
+                    isscalar(state) && isfinite(state) && any(state == [0 1])
                 is_on = logical(state);
+            elseif (ischar(state) && isrow(state)) || (isstring(state) && isscalar(state))
+                state_str = lower(strtrim(char(state)));
+                if any(strcmp(state_str, {'on','true','1','activate'}))
+                    is_on = true;
+                elseif any(strcmp(state_str, {'off','false','0','deactivate'}))
+                    is_on = false;
+                else
+                    error('BoardController:InvalidMagnetState', 'Magnet state must be on/off or scalar 0/1.');
+                end
             else
-                state_str = strtrim(char(state));
-                is_on = any(strcmpi(state_str, {'on', 'true', '1', 'activate'}));
+                error('BoardController:InvalidMagnetState', 'Magnet state must be on/off or scalar 0/1.');
             end
 
             state_label = 'off';
@@ -180,23 +207,19 @@ classdef BoardController < handle
                 state_label = 'on';
             end
 
-            delay_ms = 0;
-            if obj.is_simulation && ~isempty(obj.config) && isprop(obj.config, 'simulation_timing')
-                delay_ms = max(0, double(obj.config.simulation_timing.activate_magnet_ms));
+            delay_ms = obj.command_delay('activate_magnet');
+            if obj.is_simulation
+                obj.simulation_command('activate_magnet', state_label, delay_ms);
+            else
+                obj.execute_live('activate_magnet', state_label, 'MagnetCommand', double(is_on), delay_ms);
             end
-
-            fprintf('[HARDWARE] activate_magnet(%s) [%d ms]\n', state_label, round(delay_ms));
-            obj.command_log{end + 1} = struct('action', 'activate_magnet', 'value', state_label, 'duration_ms', delay_ms);
 
             prev_magnet = obj.is_magnet_on;
             obj.is_magnet_on = is_on;
 
             if obj.is_simulation
-                if delay_ms > 0
-                    pause(delay_ms / 1000);
-                end
                 % If arm is currently down at 0° (slot 1):
-                if strcmp(obj.arm_position, 'down')
+                if isequal(obj.arm_position, 'down')
                     if is_on && ~prev_magnet
                         % Engage washer at 0° (slot 1)
                         if strcmp(obj.held_washer, 'empty') && ~strcmp(obj.world_slots{1}, 'empty')
@@ -219,33 +242,51 @@ classdef BoardController < handle
         end
 
         function move_arm(obj, position)
-            % MOVE_ARM Moves the actuator arm 'up' or 'down' at the 0° station.
-            pos_str = lower(strtrim(char(position)));
-            if ~ismember(pos_str, {'up', 'down'})
-                error('BoardController:InvalidArmPosition', ...
-                    'Arm position must be ''up'' or ''down'', got ''%s''.', pos_str);
+            if ~isa(obj, 'BoardController')
+                [obj, position] = deal(position, obj);
             end
-
-            delay_ms = 0;
-            if obj.is_simulation && ~isempty(obj.config) && isprop(obj.config, 'simulation_timing')
-                delay_ms = max(0, double(obj.config.simulation_timing.move_arm_ms));
+            % Numeric input is absolute degrees; omitted input means up.
+            if nargin < 2, position = 'up'; end
+            thresholds = obj.config.arm_thresholds;
+            validateattributes(thresholds.up_deg, {'numeric'}, {'real','finite','scalar','>=',0,'<=',180});
+            validateattributes(thresholds.down_deg, {'numeric'}, {'real','finite','scalar','>=',0,'<=',180});
+            if thresholds.up_deg == thresholds.down_deg
+                error('BoardController:InvalidArmThresholds', 'Arm up and down angles must differ.');
             end
-
-            fprintf('[HARDWARE] move_arm(%s) [%d ms]\n', pos_str, round(delay_ms));
-            obj.command_log{end + 1} = struct('action', 'move_arm', 'value', pos_str, 'duration_ms', delay_ms);
-
-            obj.arm_position = pos_str;
-
-            if obj.is_simulation
-                if delay_ms > 0
-                    pause(delay_ms / 1000);
+            if isnumeric(position)
+                validateattributes(position, {'numeric'}, {'real','finite','scalar','>=',0,'<=',180}, 'move_arm','position');
+                target = double(position); value = target;
+            elseif (ischar(position) && isrow(position)) || (isstring(position) && isscalar(position))
+                value = lower(strtrim(char(position)));
+                if strcmp(value,'up')
+                    target = thresholds.up_deg;
+                elseif strcmp(value,'down')
+                    target = thresholds.down_deg;
+                else
+                    error('BoardController:InvalidArmPosition', 'Arm position must be up/down or an angle from 0 to 180 degrees.');
                 end
-                % If arm moves down while magnet is already on, pick up washer at 0°
-                if strcmp(pos_str, 'down') && obj.is_magnet_on
-                    if strcmp(obj.held_washer, 'empty') && ~strcmp(obj.world_slots{1}, 'empty')
-                        obj.held_washer = obj.world_slots{1};
-                        obj.world_slots{1} = 'empty';
-                    end
+            else
+                error('BoardController:InvalidArmPosition', 'Arm position must be up/down or an angle from 0 to 180 degrees.');
+            end
+            if target == thresholds.up_deg
+                position_state = 'up';
+            elseif target == thresholds.down_deg
+                position_state = 'down';
+            else
+                position_state = target;
+            end
+            delay_ms = obj.command_delay('move_arm');
+            if obj.is_simulation
+                obj.simulation_command('move_arm', value, delay_ms);
+            else
+                obj.execute_live('move_arm', value, 'Constant2', target, delay_ms);
+            end
+            obj.arm_position = position_state;
+            obj.arm_angle_deg = target;
+            if obj.is_simulation && isequal(position_state,'down') && obj.is_magnet_on
+                if strcmp(obj.held_washer,'empty') && ~strcmp(obj.world_slots{1},'empty')
+                    obj.held_washer = obj.world_slots{1};
+                    obj.world_slots{1} = 'empty';
                 end
             end
         end
@@ -362,6 +403,72 @@ classdef BoardController < handle
                     frame(:, :, c) = slice;
                 end
             end
+        end
+    end
+
+    methods (Access = private)
+        function delay_ms = command_delay(obj, action)
+            delay_ms = 0;
+            if obj.is_simulation
+                timing = obj.config.simulation_timing;
+            elseif strcmp(action, 'activate_magnet')
+                return;
+            else
+                timing = obj.config.hardware_timing;
+            end
+            delay_ms = timing.([action '_ms']);
+            validateattributes(delay_ms, {'numeric'}, {'real','finite','scalar','nonnegative'});
+        end
+
+        function simulation_command(obj, action, value, delay_ms)
+            obj.print_command(action, value, delay_ms);
+            if delay_ms > 0, pause(delay_ms / 1000); end
+            obj.command_log{end + 1} = struct('action',action,'value',value,'duration_ms',delay_ms);
+        end
+
+        function execute_live(obj, action, value, block, target, delay_ms)
+            if obj.command_in_progress
+                error('BoardController:CommandInProgress', ...
+                    'Cannot issue %s while another actuator command is settling.', action);
+            end
+            obj.command_in_progress = true;
+            release_command = onCleanup(@() obj.finish_command());
+            entry = struct('action',action,'value',value,'duration_ms',delay_ms, ...
+                'block',block,'target',target,'write_issued',true,'completed',false,'error','');
+            try
+                obj.actuator.assert_ready();
+                obj.actuator.write_parameter(block, target);
+            catch ME
+                obj.hardware_error(action, block, ME);
+            end
+            % An issued write remains visible even if settling fails.
+            idx = numel(obj.command_log) + 1;
+            obj.command_log{idx} = entry;
+            try
+                if delay_ms > 0, obj.actuator.wait(delay_ms / 1000); end
+                obj.actuator.assert_ready();
+            catch ME
+                obj.command_log{idx}.error = ME.message;
+                obj.hardware_error(action, block, ME);
+            end
+            obj.command_log{idx}.completed = true;
+            obj.print_command(action, value, delay_ms);
+        end
+
+        function finish_command(obj)
+            obj.command_in_progress = false;
+        end
+
+        function print_command(~, action, value, delay_ms)
+            if isnumeric(value), value = sprintf('%.17g',value); end
+            fprintf('[HARDWARE] %s(%s) [%g ms]\n',action,value,delay_ms);
+        end
+
+        function hardware_error(~, action, block, cause)
+            failure = MException('BoardController:HardwareCommandFailed', ...
+                '%s failed at %s: %s', action, block, cause.message);
+            failure = addCause(failure, cause);
+            throwAsCaller(failure);
         end
     end
 
