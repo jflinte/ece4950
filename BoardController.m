@@ -291,8 +291,10 @@ classdef BoardController < handle
             end
         end
 
-        function bg = capture_background_frame(obj)
+        function bg = capture_background_frame(obj, strict)
             % CAPTURE_BACKGROUND_FRAME Captures or renders the empty board background image.
+            % Explicit operator captures must not disguise a camera failure as simulation.
+            if nargin < 2, strict = false; end
             if ~obj.is_simulation && ~isempty(obj.cam)
                 try
                     if isobject(obj.cam)
@@ -302,8 +304,13 @@ classdef BoardController < handle
                         bg = obj.cam.snapshot();
                         return;
                     end
-                catch
+                catch ME
+                    if strict, rethrow(ME); end
                 end
+            end
+            if strict && ~obj.is_simulation
+                error('BoardController:BackgroundCaptureUnavailable', ...
+                    'No supported camera is available for background capture.');
             end
             bg = obj.render_synthetic_board('background', {});
         end

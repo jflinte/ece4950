@@ -26,3 +26,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-12T21:11:27Z: Move CV tuner color editor and save control to a popup
 
 - 2026-11-13T17:45:34Z: Documented actuator control, absolute model targets, pin 11 magnet output, and configurable live settling delays (issue #9)
+
+- 2026-11-13T19:40:02Z: Documented operator background capture workflow, session reference synchronization, synthetic behavior, and solve guard (Issue #11).

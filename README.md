@@ -93,9 +93,15 @@ The operator UI (`app.m`) implements a simplified two-panel layout based on `exa
   - **Middle Column (`CURRENT CONFIG`)**: Current detected washer colors (`red`, `green`, `blue`, `yellow`, `black`, `empty`), populated from the camera or synthetic turntable via `READ BOARD`.
   - **Right Column (`NEW CONFIG`)**: Initially displays `"Select Washer"` in each row. Hovering over or clicking a cell presents a dynamically allocated dropdown of remaining available colors (determined from the original colors in `CURRENT CONFIG`, defaulting to `red`, `green`, `blue`, `yellow`, `black`, `empty`, minus colors already used in `NEW CONFIG`). When the remaining unassigned slots become deterministic (e.g., 1 remaining color for the last slot, or 2 identical colors for the last 2 slots), the remaining entries autofill automatically.
 - **Right Panel (`BOARD CONTROL`)**:
-  - Live camera stream (or synthetic turntable) with reference alignment overlay, `READ BOARD` button, and `SOLVE BOARD` button.
+  - Live camera stream (or synthetic turntable) with reference alignment overlay, `CAPTURE BACKGROUND`, `READ BOARD`, and `SOLVE BOARD` buttons, plus capture instructions/status.
   - While the board is being solved, `SOLVE BOARD` greys out and switches text to `SOLVING...` for visual feedback.
   - Circular linked list state representations and step-by-step solver progress are printed directly to the MATLAB terminal.
+
+### Capturing a background
+
+For a physical board, remove all washers, select **CAPTURE BACKGROUND**, check the visible success status, replace the washers, then select **READ BOARD**. Recapture after changing the lighting or camera position. The captured empty-board image becomes the reference for subsequent board reads and is kept only for the current application session. A capture failure displays an error status and preserves the previous reference.
+
+In synthetic mode, **CAPTURE BACKGROUND** renders an empty board without changing the simulated washer positions or the current/desired configurations. Capture is unavailable while a solve is running and becomes available again when the solve ends.
 
 ### Circular Linked List Representations
 - Managed in `GameState.m` via `to_circular_linked_list` and `update_linked_lists`.

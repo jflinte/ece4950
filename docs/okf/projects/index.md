@@ -2,7 +2,7 @@
 type: "Index"
 title: "Projects"
 description: "Index of projects research documents."
-timestamp: "2026-11-12T21:11:27Z"
+timestamp: "2026-11-13T19:40:02Z"
 ---
 
 # Projects
