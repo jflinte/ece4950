@@ -7,9 +7,9 @@
  *
  * Code generation for model "SpringMotorModel_1_".
  *
- * Model version              : 21
+ * Model version              : 25
  * Simulink Coder version : 26.1 (R2026a) 20-Nov-2025
- * C source code generated on : Fri Nov 13 12:18:02 2026
+ * C source code generated on : Fri Nov 13 14:01:41 2026
  *
  * Target selection: ert.tlc
  * Note: GRT includes extra infrastructure and instrumentation for prototyping
@@ -403,6 +403,11 @@ void SpringMotorModel_1__step(void)
     MW_servoWrite(0, tmp_0);
 
     /* End of MATLABSystem: '<Root>/Standard Servo Write' */
+
+    /* MATLABSystem: '<Root>/Magnet Digital Output' incorporates:
+     *  Constant: '<Root>/MagnetCommand'
+     */
+    writeDigitalPin(51, (uint8_T)SpringMotorModel_1__P.MagnetCommand_Value);
   }
 
   if (rtmIsMajorTimeStep(SpringMotorModel_1__M)) {
@@ -527,15 +532,15 @@ void SpringMotorModel_1__initialize(void)
   SpringMotorModel_1__M->Timing.stepSize0 = 0.001;
 
   /* External mode info */
-  SpringMotorModel_1__M->Sizes.checksums[0] = (2117244029U);
-  SpringMotorModel_1__M->Sizes.checksums[1] = (3324332889U);
-  SpringMotorModel_1__M->Sizes.checksums[2] = (3144756698U);
-  SpringMotorModel_1__M->Sizes.checksums[3] = (3338914124U);
+  SpringMotorModel_1__M->Sizes.checksums[0] = (1322957043U);
+  SpringMotorModel_1__M->Sizes.checksums[1] = (2704235242U);
+  SpringMotorModel_1__M->Sizes.checksums[2] = (2956710271U);
+  SpringMotorModel_1__M->Sizes.checksums[3] = (2519135474U);
 
   {
     static const sysRanDType rtAlwaysEnabled = SUBSYS_RAN_BC_ENABLE;
     static RTWExtModeInfo rt_ExtModeInfo;
-    static const sysRanDType *systemRan[10];
+    static const sysRanDType *systemRan[11];
     SpringMotorModel_1__M->extModeInfo = (&rt_ExtModeInfo);
     rteiSetSubSystemActiveVectorAddresses(&rt_ExtModeInfo, systemRan);
     systemRan[0] = &rtAlwaysEnabled;
@@ -548,6 +553,7 @@ void SpringMotorModel_1__initialize(void)
     systemRan[7] = &rtAlwaysEnabled;
     systemRan[8] = &rtAlwaysEnabled;
     systemRan[9] = &rtAlwaysEnabled;
+    systemRan[10] = &rtAlwaysEnabled;
     rteiSetModelMappingInfoPtr(SpringMotorModel_1__M->extModeInfo,
       &SpringMotorModel_1__M->SpecialInfo.mappingInfo);
     rteiSetChecksumsPtr(SpringMotorModel_1__M->extModeInfo,
@@ -624,6 +630,13 @@ void SpringMotorModel_1__initialize(void)
   MW_servoAttach(0, 9);
   SpringMotorModel_1__DW.obj_g.isSetupComplete = true;
 
+  /* Start for MATLABSystem: '<Root>/Magnet Digital Output' */
+  SpringMotorModel_1__DW.obj_j.matlabCodegenIsDeleted = false;
+  SpringMotorModel_1__DW.objisempty_h = true;
+  SpringMotorModel_1__DW.obj_j.isInitialized = 1L;
+  digitalIOSetup(51, 1);
+  SpringMotorModel_1__DW.obj_j.isSetupComplete = true;
+
   /* InitializeConditions for Integrator: '<S40>/Integrator' */
   SpringMotorModel_1__X.Integrator_CSTATE =
     SpringMotorModel_1__P.PIDController_InitialConditio_o;
@@ -680,4 +693,11 @@ void SpringMotorModel_1__terminate(void)
   }
 
   /* End of Terminate for MATLABSystem: '<Root>/Standard Servo Write' */
+
+  /* Terminate for MATLABSystem: '<Root>/Magnet Digital Output' */
+  if (!SpringMotorModel_1__DW.obj_j.matlabCodegenIsDeleted) {
+    SpringMotorModel_1__DW.obj_j.matlabCodegenIsDeleted = true;
+  }
+
+  /* End of Terminate for MATLABSystem: '<Root>/Magnet Digital Output' */
 }

@@ -211,7 +211,7 @@ classdef BoardController < handle
             if obj.is_simulation
                 obj.simulation_command('activate_magnet', state_label, delay_ms);
             else
-                obj.execute_live('activate_magnet', state_label, 'MagnetCommand', double(is_on), delay_ms);
+                obj.execute_live('activate_magnet', state_label, 'MagnetCommand', uint8(is_on), delay_ms);
             end
 
             prev_magnet = obj.is_magnet_on;

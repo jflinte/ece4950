@@ -61,19 +61,19 @@
   },
   "arm_thresholds": {
     "up_deg": 10,
-    "down_deg": 98
+    "down_deg": 100
   },
   "hardware_timing": {
-    "rotate_board_ms": 300,
-    "move_arm_ms": 300
+    "rotate_board_ms": 600,
+    "move_arm_ms": 800
   },
   "simulation_timing": {
-    "rotate_board_ms": 300,
-    "move_arm_ms": 300,
+    "rotate_board_ms": 500,
+    "move_arm_ms": 600,
     "activate_magnet_ms": 10
   },
   "board_geometry": {
-    "reference_axis_deg": 120,
+    "reference_axis_deg": 300,
     "angles": [
       0,
       60,

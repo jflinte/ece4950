@@ -7,9 +7,9 @@
  *
  * Code generation for model "SpringMotorModel_1_".
  *
- * Model version              : 21
+ * Model version              : 25
  * Simulink Coder version : 26.1 (R2026a) 20-Nov-2025
- * C source code generated on : Fri Nov 13 12:18:02 2026
+ * C source code generated on : Fri Nov 13 14:01:41 2026
  *
  * Target selection: ert.tlc
  * Note: GRT includes extra infrastructure and instrumentation for prototyping
@@ -57,20 +57,20 @@ P_SpringMotorModel_1__T SpringMotorModel_1__P = {
    */
   0.001,
 
-  /* Expression: -87.4685
+  /* Expression: 225
    * Referenced by: '<Root>/Constant1'
    */
-  -87.4685,
+  225.0,
 
-  /* Expression: 4.655270667517297
+  /* Expression: 0
    * Referenced by: '<Root>/desiredPosition'
    */
-  4.6552706675172972,
+  0.0,
 
-  /* Expression: 1
+  /* Expression: 0
    * Referenced by: '<Root>/Constant'
    */
-  1.0,
+  0.0,
 
   /* Expression: 0
    * Referenced by: '<Root>/Switch'
@@ -101,6 +101,11 @@ P_SpringMotorModel_1__T SpringMotorModel_1__P = {
    * Referenced by: '<S1>/angular_position =  [relative_count//COUNTS_PER_REV] *360 degrees'
    */
   1105604738L,
+
+  /* Computed Parameter: MagnetCommand_Value
+   * Referenced by: '<Root>/MagnetCommand'
+   */
+  true,
 
   /* Start of '<S1>/Constant Position' */
   {

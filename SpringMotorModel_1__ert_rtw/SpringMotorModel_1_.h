@@ -7,9 +7,9 @@
  *
  * Code generation for model "SpringMotorModel_1_".
  *
- * Model version              : 21
+ * Model version              : 25
  * Simulink Coder version : 26.1 (R2026a) 20-Nov-2025
- * C source code generated on : Fri Nov 13 12:18:02 2026
+ * C source code generated on : Fri Nov 13 14:01:41 2026
  *
  * Target selection: ert.tlc
  * Note: GRT includes extra infrastructure and instrumentation for prototyping
@@ -185,6 +185,7 @@ typedef struct {
 typedef struct {
   codertarget_arduinobase_block_T obj; /* '<S1>/Driver In2' */
   codertarget_arduinobase_block_T obj_l;/* '<S1>/Driver In1' */
+  codertarget_arduinobase_block_T obj_j;/* '<Root>/Magnet Digital Output' */
   codertarget_arduinobase_inter_T obj_b;/* '<S1>/Enable' */
   Encoder_arduino_SpringMotorMo_T obj_m;/* '<S1>/MATLAB System' */
   codertarget_arduinobase_int_n_T obj_g;/* '<Root>/Standard Servo Write' */
@@ -206,6 +207,7 @@ typedef struct {
   boolean_T objisempty_k;              /* '<S1>/Enable' */
   boolean_T objisempty_e;              /* '<S1>/Driver In2' */
   boolean_T objisempty_b;              /* '<S1>/Driver In1' */
+  boolean_T objisempty_h;              /* '<Root>/Magnet Digital Output' */
 } DW_SpringMotorModel_1__T;
 
 /* Continuous states (default storage) */
@@ -277,13 +279,13 @@ struct P_SpringMotorModel_1__T_ {
   real_T MATLABSystem_SampleTime;      /* Expression: 0.001
                                         * Referenced by: '<S1>/MATLAB System'
                                         */
-  real_T Constant1_Value;              /* Expression: -87.4685
+  real_T Constant1_Value;              /* Expression: 225
                                         * Referenced by: '<Root>/Constant1'
                                         */
-  real_T desiredPosition_Value;        /* Expression: 4.655270667517297
+  real_T desiredPosition_Value;        /* Expression: 0
                                         * Referenced by: '<Root>/desiredPosition'
                                         */
-  real_T Constant_Value;               /* Expression: 1
+  real_T Constant_Value;               /* Expression: 0
                                         * Referenced by: '<Root>/Constant'
                                         */
   real_T Switch_Threshold;             /* Expression: 0
@@ -305,6 +307,9 @@ struct P_SpringMotorModel_1__T_ {
                           /* Computed Parameter: angular_positionrelative_countC
                            * Referenced by: '<S1>/angular_position =  [relative_count//COUNTS_PER_REV] *360 degrees'
                            */
+  boolean_T MagnetCommand_Value;      /* Computed Parameter: MagnetCommand_Value
+                                       * Referenced by: '<Root>/MagnetCommand'
+                                       */
   P_MotorDirection1_SpringMotor_T ConstantPosition;/* '<S1>/Constant Position' */
   P_MotorDirection1_SpringMotor_T MotorDirection2;/* '<S1>/Motor Direction 2' */
   P_MotorDirection1_SpringMotor_T MotorDirection1;/* '<S1>/Motor Direction1' */

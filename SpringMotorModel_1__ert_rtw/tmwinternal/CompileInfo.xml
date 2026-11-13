@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <MF0 version="1.1" packageUris="http://schema.mathworks.com/mf0/ci/19700101 http://schema.mathworks.com/mf0/sl_modelref_info/R2025b http://schema.mathworks.com/mf0/slexec_mm_sto/R2025a_202404151030 http://schema.mathworks.com/mf0/sltp_mm/R2025b_202504071000">
-  <ModelRefInfoRepo.ModelRefInfoRoot type="ModelRefInfoRepo.ModelRefInfoRoot" uuid="cd7137d0-55a9-4e8f-a20c-e660b79fc7e4">
-    <childModelRefInfo type="ModelRefInfoRepo.ChildModelRefInfo" uuid="d2b3477b-f524-4512-8790-32e8a1b6cb64">
+  <ModelRefInfoRepo.ModelRefInfoRoot type="ModelRefInfoRepo.ModelRefInfoRoot" uuid="d9f01537-c8d9-4e13-8030-918f2fc8618a">
+    <childModelRefInfo type="ModelRefInfoRepo.ChildModelRefInfo" uuid="f78cc0f7-1d57-4332-b2f6-120c316b55b0">
       <modelName>SpringMotorModel_1_</modelName>
       <modelPath>SpringMotorModel_1_</modelPath>
     </childModelRefInfo>
     <compDerivCacheNeedsReset>false</compDerivCacheNeedsReset>
     <compZcCacheNeedsReset>false</compZcCacheNeedsReset>
     <compiledTFinal>inf</compiledTFinal>
-    <dataSourceInfo type="ModelRefInfoRepo.DataSourceInfo" uuid="3d1f8e02-e253-4306-a247-6885f1a6d8b1">
-      <dataSources type="ModelRefInfoRepo.SourceInfo" uuid="daf50c1a-6613-4d7e-a0fc-3c0647ac41ee">
+    <dataSourceInfo type="ModelRefInfoRepo.DataSourceInfo" uuid="5912c59d-a754-4145-8700-96c3d48e1a63">
+      <dataSources type="ModelRefInfoRepo.SourceInfo" uuid="c7bdae1c-551d-4f09-b85e-34a15e26d0f0">
         <includeAllSections>true</includeAllSections>
         <sourceName>base workspace</sourceName>
         <type>BaseWorkspace</type>
@@ -39,7 +39,7 @@
     <numSigs>1</numSigs>
     <origOutportBusOutputAsStruct>false</origOutportBusOutputAsStruct>
     <origOutportBusType></origOutportBusType>
-    <outports type="ModelRefInfoRepo.OutportInformation" uuid="926249eb-c695-4da1-aa9b-4dcefea66d26">
+    <outports type="ModelRefInfoRepo.OutportInformation" uuid="0371362d-cae3-4cac-be01-ccc5fa629f6a">
       <designMax>inf</designMax>
       <designMin>-inf</designMin>
       <indexType>2</indexType>
@@ -52,8 +52,8 @@
       </rateInfos>
       <resolvedSignalObject></resolvedSignalObject>
       <trueHiers>0</trueHiers>
-      <executionInterface type="ModelRefInfoRepo.OutputExecutionInterface" uuid="8071348a-b5f7-4e5e-b6de-aafee5460f55"/>
-      <sigNameToEMVCEMap type="ModelRefInfoRepo.SigNameEMVCEInfo" uuid="7d394ba2-2e9f-4153-b545-2a935b9b0374"/>
+      <executionInterface type="ModelRefInfoRepo.OutputExecutionInterface" uuid="d90e2c8d-17a6-45eb-a301-8ca0a5040349"/>
+      <sigNameToEMVCEMap type="ModelRefInfoRepo.SigNameEMVCEInfo" uuid="9bf78a52-dd39-43d3-9f7c-6ec2536d3fc7"/>
     </outports>
     <runtimeNonFcnCallRateInfos type="ModelRefInfoRepo.RateInfo">
       <compiled>true</compiled>
@@ -72,51 +72,51 @@
     <solverStatusFlags>327</solverStatusFlags>
     <timingAndTaskingRegistry>&lt;?xml version=&quot;1.0&quot;?&gt;
 &lt;slexec_sto version=&quot;1.1&quot; packageUris=&quot;http://schema.mathworks.com/mf0/slexec_mm_sto/R2025a_202404151030&quot;&gt;
-  &lt;sto.Registry type=&quot;sto.Registry&quot; uuid=&quot;22a5eaa5-5186-4326-9016-8796ca86877c&quot;&gt;
+  &lt;sto.Registry type=&quot;sto.Registry&quot; uuid=&quot;c5b82023-2e6c-4955-aa77-f3167452a157&quot;&gt;
     &lt;executionSpec&gt;Undetermined&lt;/executionSpec&gt;
     &lt;identifier&gt;SpringMotorModel_1_&lt;/identifier&gt;
-    &lt;clockRegistry type=&quot;sto.ClockRegistry&quot; uuid=&quot;befbfcb6-dba3-43da-a605-4a823bff803c&quot;&gt;
-      &lt;clocks type=&quot;sto.Timer&quot; uuid=&quot;cb166e84-ba88-4a38-8a81-e0cadd765f4c&quot;&gt;
+    &lt;clockRegistry type=&quot;sto.ClockRegistry&quot; uuid=&quot;cbd68e88-b52f-46d8-892d-01549fa11962&quot;&gt;
+      &lt;clocks type=&quot;sto.Timer&quot; uuid=&quot;72bf7b61-fcba-4783-8928-dbdc7228a8c2&quot;&gt;
         &lt;computedFundamentalDiscretePeriod&gt;.001&lt;/computedFundamentalDiscretePeriod&gt;
-        &lt;fastestDiscreteRate type=&quot;sto.ClassicPeriodicDiscreteRate&quot; uuid=&quot;b77915f5-f8c7-4a1a-af39-1988dc301b3b&quot;/&gt;
+        &lt;fastestDiscreteRate type=&quot;sto.ClassicPeriodicDiscreteRate&quot; uuid=&quot;518ab811-a002-427d-9aa0-f8a6bc2c06ee&quot;/&gt;
         &lt;isDefaultTimer&gt;true&lt;/isDefaultTimer&gt;
         &lt;resolution&gt;.001&lt;/resolution&gt;
         &lt;timeAdvanceMode&gt;FixedStep&lt;/timeAdvanceMode&gt;
         &lt;identifier&gt;SpringMotorModel_1_::defaultTimer&lt;/identifier&gt;
-        &lt;rates type=&quot;sto.ContinuousRate&quot; uuid=&quot;cd579b4d-5734-4cf3-b045-ddd6fcdbfce2&quot;&gt;
+        &lt;rates type=&quot;sto.ContinuousRate&quot; uuid=&quot;0422e984-f474-4e08-a343-c8cdfd7c4d2c&quot;&gt;
           &lt;annotation&gt;Cont&lt;/annotation&gt;
           &lt;clockId&gt;SpringMotorModel_1_::defaultTimer&lt;/clockId&gt;
           &lt;colorIndex&gt;-1&lt;/colorIndex&gt;
           &lt;description&gt;Continuous&lt;/description&gt;
           &lt;taskId&gt;_task0&lt;/taskId&gt;
-          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;dd98c419-25ea-461f-ba61-11d03a026273&quot;/&gt;
+          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;b84f3e79-feff-4dd5-9fd0-7ba3f34f7618&quot;/&gt;
         &lt;/rates&gt;
-        &lt;rates type=&quot;sto.ClassicPeriodicDiscreteRate&quot; uuid=&quot;b77915f5-f8c7-4a1a-af39-1988dc301b3b&quot;&gt;
+        &lt;rates type=&quot;sto.ClassicPeriodicDiscreteRate&quot; uuid=&quot;518ab811-a002-427d-9aa0-f8a6bc2c06ee&quot;&gt;
           &lt;annotation&gt;D1&lt;/annotation&gt;
           &lt;clockId&gt;SpringMotorModel_1_::defaultTimer&lt;/clockId&gt;
           &lt;description&gt;Discrete 1&lt;/description&gt;
           &lt;rateIdx&gt;1&lt;/rateIdx&gt;
           &lt;taskId&gt;_task0&lt;/taskId&gt;
-          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;7c394bcf-13f7-4e93-a521-3681bf99b891&quot;&gt;
+          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;ef9e8f0a-9b23-4a8b-8172-b2546f8ce775&quot;&gt;
             &lt;period&gt;.001&lt;/period&gt;
             &lt;rateType&gt;ClassicPeriodicDiscrete&lt;/rateType&gt;
           &lt;/rateSpec&gt;
         &lt;/rates&gt;
-        &lt;baseRate type=&quot;sto.ContinuousRate&quot; uuid=&quot;9b3e6c96-3482-461c-88be-407b9d4616b6&quot;&gt;
+        &lt;baseRate type=&quot;sto.ContinuousRate&quot; uuid=&quot;4c5fd7ba-59c4-4182-8630-a73061613f59&quot;&gt;
           &lt;annotation&gt;Cont&lt;/annotation&gt;
           &lt;clockId&gt;SpringMotorModel_1_::defaultTimer&lt;/clockId&gt;
           &lt;colorIndex&gt;-1&lt;/colorIndex&gt;
           &lt;description&gt;Continuous&lt;/description&gt;
           &lt;taskId&gt;_task0&lt;/taskId&gt;
-          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;40bab832-3c2c-4f69-967f-a492b51bd285&quot;/&gt;
+          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;0557748d-1ba6-48ff-86e1-9311cdb6dd22&quot;/&gt;
         &lt;/baseRate&gt;
       &lt;/clocks&gt;
-      &lt;clocks type=&quot;sto.Event&quot; uuid=&quot;4bf06860-914a-4156-a68a-057028662003&quot;&gt;
+      &lt;clocks type=&quot;sto.Event&quot; uuid=&quot;6f2647b0-325a-463b-8a8f-01ec8b305feb&quot;&gt;
         &lt;eventType&gt;PARAMETER_CHANGE_EVENT&lt;/eventType&gt;
         &lt;cNum&gt;1&lt;/cNum&gt;
         &lt;clockType&gt;Event&lt;/clockType&gt;
         &lt;identifier&gt;ParameterChangeEvent&lt;/identifier&gt;
-        &lt;rates type=&quot;sto.ModelWideEventRate&quot; uuid=&quot;db879d26-c239-4bae-ab16-dbd3636c9b50&quot;&gt;
+        &lt;rates type=&quot;sto.ModelWideEventRate&quot; uuid=&quot;b1fe4872-7c31-432f-9ace-f65a02c5f513&quot;&gt;
           &lt;annotation&gt;Inf&lt;/annotation&gt;
           &lt;clockId&gt;ParameterChangeEvent&lt;/clockId&gt;
           &lt;colorIndex&gt;-1&lt;/colorIndex&gt;
@@ -124,7 +124,7 @@
           &lt;rateIdx&gt;-1&lt;/rateIdx&gt;
           &lt;taskId&gt;ModelWideParameterChangeEvent&lt;/taskId&gt;
           &lt;useForExecution&gt;NotForExecution&lt;/useForExecution&gt;
-          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;599d8fb6-ccaf-48bc-b282-2158e84d6b81&quot;&gt;
+          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;0ae41d72-26db-48c2-8197-a3280419e8e6&quot;&gt;
             &lt;period&gt;inf&lt;/period&gt;
             &lt;rateType&gt;ModelWideParameterChangeEvent&lt;/rateType&gt;
           &lt;/rateSpec&gt;
@@ -132,10 +132,10 @@
       &lt;/clocks&gt;
       &lt;timeAdvanceMode&gt;FixedStep&lt;/timeAdvanceMode&gt;
     &lt;/clockRegistry&gt;
-    &lt;taskRegistry type=&quot;sto.TaskRegistry&quot; uuid=&quot;498b9e97-665a-4de4-94ce-9ad068b10e21&quot;&gt;
-      &lt;rootTaskHierarchyElements type=&quot;sto.Task&quot; uuid=&quot;d58f4f55-bee1-4c1a-8b9b-c958318ecf90&quot;&gt;
+    &lt;taskRegistry type=&quot;sto.TaskRegistry&quot; uuid=&quot;2486864b-10e0-4785-a911-407b99fc9ea5&quot;&gt;
+      &lt;rootTaskHierarchyElements type=&quot;sto.Task&quot; uuid=&quot;6b32503e-e141-4aaf-9623-9f8f7869d639&quot;&gt;
         &lt;isExplicit&gt;true&lt;/isExplicit&gt;
-        &lt;rates type=&quot;sto.ModelWideEventRate&quot; uuid=&quot;81773051-d253-4767-b568-b32d5574fdda&quot;&gt;
+        &lt;rates type=&quot;sto.ModelWideEventRate&quot; uuid=&quot;7aa8e681-41ec-4234-b68e-2fa975df3b0c&quot;&gt;
           &lt;annotation&gt;Inf&lt;/annotation&gt;
           &lt;clockId&gt;ParameterChangeEvent&lt;/clockId&gt;
           &lt;colorIndex&gt;-1&lt;/colorIndex&gt;
@@ -143,7 +143,7 @@
           &lt;rateIdx&gt;-1&lt;/rateIdx&gt;
           &lt;taskId&gt;ModelWideParameterChangeEvent&lt;/taskId&gt;
           &lt;useForExecution&gt;NotForExecution&lt;/useForExecution&gt;
-          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;eadf9013-88a7-4485-af0b-d29cfbc28c79&quot;&gt;
+          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;aa31f3b5-8ef0-4ddc-8d9b-5a4f88ea5ceb&quot;&gt;
             &lt;period&gt;inf&lt;/period&gt;
             &lt;rateType&gt;ModelWideParameterChangeEvent&lt;/rateType&gt;
           &lt;/rateSpec&gt;
@@ -154,24 +154,24 @@
         &lt;identifier&gt;ModelWideParameterChangeEvent&lt;/identifier&gt;
         &lt;priority&gt;-1&lt;/priority&gt;
       &lt;/rootTaskHierarchyElements&gt;
-      &lt;rootTaskHierarchyElements type=&quot;sto.Task&quot; uuid=&quot;eca793c0-cf93-4c7c-81a2-9bc65877d052&quot;&gt;
+      &lt;rootTaskHierarchyElements type=&quot;sto.Task&quot; uuid=&quot;2c81670c-cdcc-4a8f-8be5-63d93de89967&quot;&gt;
         &lt;isExecutable&gt;true&lt;/isExecutable&gt;
         &lt;orderIndex&gt;1&lt;/orderIndex&gt;
-        &lt;rates type=&quot;sto.ContinuousRate&quot; uuid=&quot;6d3f32b4-179c-453f-9da6-067122475291&quot;&gt;
+        &lt;rates type=&quot;sto.ContinuousRate&quot; uuid=&quot;5d954c1e-8115-46a2-af91-db14addae6f8&quot;&gt;
           &lt;annotation&gt;Cont&lt;/annotation&gt;
           &lt;clockId&gt;SpringMotorModel_1_::defaultTimer&lt;/clockId&gt;
           &lt;colorIndex&gt;-1&lt;/colorIndex&gt;
           &lt;description&gt;Continuous&lt;/description&gt;
           &lt;taskId&gt;_task0&lt;/taskId&gt;
-          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;5fd3703f-dcad-4586-bc1e-a8fabb1d6938&quot;/&gt;
+          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;66ca7502-cff1-4d96-9633-84880f08223d&quot;/&gt;
         &lt;/rates&gt;
-        &lt;rates type=&quot;sto.ClassicPeriodicDiscreteRate&quot; uuid=&quot;4c14d3be-706c-459d-a0e1-1e32c6fdc680&quot;&gt;
+        &lt;rates type=&quot;sto.ClassicPeriodicDiscreteRate&quot; uuid=&quot;b2ebb576-a2d5-4ffd-ab0b-4f60d7c4b467&quot;&gt;
           &lt;annotation&gt;D1&lt;/annotation&gt;
           &lt;clockId&gt;SpringMotorModel_1_::defaultTimer&lt;/clockId&gt;
           &lt;description&gt;Discrete 1&lt;/description&gt;
           &lt;rateIdx&gt;1&lt;/rateIdx&gt;
           &lt;taskId&gt;_task0&lt;/taskId&gt;
-          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;d60e860e-1af7-444d-9389-36e802b5bc10&quot;&gt;
+          &lt;rateSpec type=&quot;sto.RateSpec&quot; uuid=&quot;a7b25a17-399c-430d-906a-b04d3e0e4957&quot;&gt;
             &lt;period&gt;.001&lt;/period&gt;
             &lt;rateType&gt;ClassicPeriodicDiscrete&lt;/rateType&gt;
           &lt;/rateSpec&gt;
@@ -182,11 +182,11 @@
         &lt;identifier&gt;_task0&lt;/identifier&gt;
         &lt;priority&gt;40&lt;/priority&gt;
       &lt;/rootTaskHierarchyElements&gt;
-      &lt;taskDependencyGraph type=&quot;sto.SerializedTaskConnectionList&quot; uuid=&quot;3944dbe8-1494-4b20-9537-4803906c4c65&quot;&gt;
+      &lt;taskDependencyGraph type=&quot;sto.SerializedTaskConnectionList&quot; uuid=&quot;2264589e-869a-41a1-9250-250682877d08&quot;&gt;
         &lt;clockIdentifier&gt;SpringMotorModel_1_::defaultTimer&lt;/clockIdentifier&gt;
         &lt;taskIdentifier&gt;_task0&lt;/taskIdentifier&gt;
       &lt;/taskDependencyGraph&gt;
-      &lt;taskDependencyGraph type=&quot;sto.SerializedTaskConnectionList&quot; uuid=&quot;99fe9d4e-b52b-4a29-ad85-37079d8b751e&quot;&gt;
+      &lt;taskDependencyGraph type=&quot;sto.SerializedTaskConnectionList&quot; uuid=&quot;bb996d24-2c41-4c8a-84d7-618394259881&quot;&gt;
         &lt;clockIdentifier&gt;ParameterChangeEvent&lt;/clockIdentifier&gt;
         &lt;taskIdentifier&gt;ModelWideParameterChangeEvent&lt;/taskIdentifier&gt;
       &lt;/taskDependencyGraph&gt;
@@ -196,10 +196,10 @@
   &lt;/sto.Registry&gt;
 &lt;/slexec_sto&gt;</timingAndTaskingRegistry>
     <varSigHier>,,</varSigHier>
-    <FMUBlockMap type="ModelRefInfoRepo.FMUBlockInfo" uuid="33bc8b75-c1c8-4cc7-8931-429b555674a5"/>
-    <codeGenInfo type="ModelRefInfoRepo.CodeGenInformation" uuid="bf9329d4-cec2-41b8-8aea-565170531097"/>
-    <compiledVariantInfos type="ModelRefInfoRepo.CompiledVariantInfoMap" uuid="533fe890-9d38-4bf2-b586-68912f0fd674"/>
-    <configSettingsForConsistencyChecks type="ModelRefInfoRepo.ConfigSettingsForConsistencyChecks" uuid="488127f1-631e-4bb8-b061-7ebc0c4c2b2f">
+    <FMUBlockMap type="ModelRefInfoRepo.FMUBlockInfo" uuid="84b3a368-873f-4444-9aab-f9e25688bdeb"/>
+    <codeGenInfo type="ModelRefInfoRepo.CodeGenInformation" uuid="1991c905-9e71-4bfa-83a4-d9792b3b4176"/>
+    <compiledVariantInfos type="ModelRefInfoRepo.CompiledVariantInfoMap" uuid="4a4dce8d-d3b2-4dd2-846e-148cd7bdad33"/>
+    <configSettingsForConsistencyChecks type="ModelRefInfoRepo.ConfigSettingsForConsistencyChecks" uuid="747b6bf7-638f-4e60-a3aa-c62ce3ec437f">
       <dateTimeAtTZero>0.0</dateTimeAtTZero>
       <dateTimeAtTZero>0.0</dateTimeAtTZero>
       <dateTimeAtTZero>0.0</dateTimeAtTZero>
@@ -213,7 +213,7 @@
       <simSIMDOptimization>1</simSIMDOptimization>
       <solverName>ode3</solverName>
       <solverType>SOLVER_TYPE_FIXEDSTEP</solverType>
-      <hardwareSettings type="ModelRefInfoRepo.HardwareSettings" uuid="fae28aed-d03a-4491-8d46-919574a72e14">
+      <hardwareSettings type="ModelRefInfoRepo.HardwareSettings" uuid="ac1cddd3-c7fa-4470-9371-177ab3c1787a">
         <prodBitPerChar>8</prodBitPerChar>
         <prodBitPerDouble>64</prodBitPerDouble>
         <prodBitPerFloat>32</prodBitPerFloat>
@@ -231,28 +231,28 @@
         <prodWordSize>8</prodWordSize>
       </hardwareSettings>
     </configSettingsForConsistencyChecks>
-    <controllableInputRatesMap type="ModelRefInfoRepo.VarTsUIDMap" uuid="94c27d61-f1bc-4160-b3ee-7353a07d3fa4"/>
-    <controllableOutputRatesMap type="ModelRefInfoRepo.VarTsUIDMap" uuid="299d6a22-b0ed-4999-a40f-e7053a94cda8"/>
-    <dataPortGroup type="ModelRefInfoRepo.DataPortGroup" uuid="d50e6517-49a8-4cfd-a1ee-f8bd35778be2">
+    <controllableInputRatesMap type="ModelRefInfoRepo.VarTsUIDMap" uuid="ca86f137-12c1-4f3f-b466-155acfdced55"/>
+    <controllableOutputRatesMap type="ModelRefInfoRepo.VarTsUIDMap" uuid="c7847375-9749-4d0b-85cf-a7437d65dcad"/>
+    <dataPortGroup type="ModelRefInfoRepo.DataPortGroup" uuid="7ebd2412-057a-4f45-8e66-5cf0d75071a9">
       <compDataOutputPorts>0</compDataOutputPorts>
       <dataOutputPorts>0</dataOutputPorts>
     </dataPortGroup>
-    <expFcnUnconnectedDataPortGroup type="ModelRefInfoRepo.DataPortGroup" uuid="007e15a1-70ad-4e7c-9062-d27784e1f762"/>
-    <interfaceParameterInfo type="ModelRefInfoRepo.InterfaceParameterInfo" uuid="36331601-8b29-4afb-8544-e7cc6951ad16"/>
-    <messageInfo type="ModelRefInfoRepo.MessageInformation" uuid="779e4c2d-1a40-4b1c-98ee-7eab7057de0e"/>
-    <methodInfo type="ModelRefInfoRepo.MethodExistenceInfo" uuid="34654c18-6cec-47fd-b59c-b25c7141c211"/>
-    <periodicEventPortUnsupportedBlockInfo type="ModelRefInfoRepo.PeriodicEventPortUnsupportedBlockInfo" uuid="90f6ccb1-79e7-4f8f-8371-9d8dc2c378ac"/>
-    <portGroupsRequireSameRate type="ModelRefInfoRepo.PortGroupsRequireSameRate" uuid="826de000-2332-4a99-9140-ed0359de75db">
-      <DSMPortGroups type="ModelRefInfoRepo.NameToPortGroupIdxVectMap" uuid="8f26aa1a-f955-47b9-b5b9-95a4c55c6c1b"/>
-      <GlobalDSMPortGroups type="ModelRefInfoRepo.NameToPortGroupIdxVectMap" uuid="5a53dad7-6cb2-4bb5-934d-d05df471f8e7"/>
-      <mergedPortGroups type="ModelRefInfoRepo.NameToPortGroupIdxVectMap" uuid="6b8cac6f-a9c4-4726-8de0-9ece58b0e1a6"/>
+    <expFcnUnconnectedDataPortGroup type="ModelRefInfoRepo.DataPortGroup" uuid="c2278f11-dd04-4171-853d-4dedac94165b"/>
+    <interfaceParameterInfo type="ModelRefInfoRepo.InterfaceParameterInfo" uuid="bfe9099d-f3fa-4ae1-a8bb-15fd8f83bb8b"/>
+    <messageInfo type="ModelRefInfoRepo.MessageInformation" uuid="9a1ada1f-1b65-45e9-9dd0-877aeef4a6e0"/>
+    <methodInfo type="ModelRefInfoRepo.MethodExistenceInfo" uuid="973903cd-927e-4b43-bdfa-b4d43713ac89"/>
+    <periodicEventPortUnsupportedBlockInfo type="ModelRefInfoRepo.PeriodicEventPortUnsupportedBlockInfo" uuid="d822667b-6927-4332-ae20-8f4c6e6de6ba"/>
+    <portGroupsRequireSameRate type="ModelRefInfoRepo.PortGroupsRequireSameRate" uuid="22d2802c-f606-4b37-8573-87764c73a812">
+      <DSMPortGroups type="ModelRefInfoRepo.NameToPortGroupIdxVectMap" uuid="9fd1be52-2262-4167-a855-6295259de1a8"/>
+      <GlobalDSMPortGroups type="ModelRefInfoRepo.NameToPortGroupIdxVectMap" uuid="cf15f148-d5b4-48a2-b52c-4b631164ca72"/>
+      <mergedPortGroups type="ModelRefInfoRepo.NameToPortGroupIdxVectMap" uuid="c7ed9bf5-9aea-495f-8d7a-648e71881da5"/>
     </portGroupsRequireSameRate>
-    <rateBasedMdlGlobalDSMRateSpec type="ModelRefInfoRepo.GlobalDSMRateSpecMap" uuid="a0421363-d719-4981-ae54-2568570a5422"/>
-    <rateSpecOfGlobalDSMAccessedByDescExpFcnMdlMap type="ModelRefInfoRepo.GlobalDSMRateSpecMap" uuid="3217f3d8-81cf-42dd-974c-00b63614edc7"/>
-    <rootBlockDiagramInterface type="ci.Model" uuid="6b93fe3a-b473-4f31-907e-895381248997">
-      <p_RootComponentInterface type="ci.ComponentInterface" uuid="4199aaf4-23bd-4296-a86c-0b9f9f3c1a35">
+    <rateBasedMdlGlobalDSMRateSpec type="ModelRefInfoRepo.GlobalDSMRateSpecMap" uuid="a3a2a647-57e4-4c3a-a0de-5c19b066f397"/>
+    <rateSpecOfGlobalDSMAccessedByDescExpFcnMdlMap type="ModelRefInfoRepo.GlobalDSMRateSpecMap" uuid="c929a8ee-e055-4521-89ac-a45260cbe0fc"/>
+    <rootBlockDiagramInterface type="ci.Model" uuid="5d05fc0a-00ca-4d4d-8b3f-d6b9534923e6">
+      <p_RootComponentInterface type="ci.ComponentInterface" uuid="a4509366-75b6-4bed-b44c-966b62f438b0">
         <p_Name>SpringMotorModel_1_</p_Name>
-        <p_OutputPorts type="ci.SignalInterface" uuid="c20b3231-3ed6-47d1-ad9e-3ab016ee87fc">
+        <p_OutputPorts type="ci.SignalInterface" uuid="a5c71a3f-28e8-42e0-8a0d-ac1e7e4df25f">
           <p_ComputedNumericDimensions>1.0</p_ComputedNumericDimensions>
           <p_ComputedNumericDimensions>1.0</p_ComputedNumericDimensions>
           <p_ComputedSampleTime>.001</p_ComputedSampleTime>
@@ -263,7 +263,7 @@
         <p_Type>ROOT</p_Type>
       </p_RootComponentInterface>
     </rootBlockDiagramInterface>
-    <simulinkFunctions type="ModelRefInfoRepo.SimulinkFunctions" uuid="6bf50a42-efa1-459c-990f-24813a4befcf">
+    <simulinkFunctions type="ModelRefInfoRepo.SimulinkFunctions" uuid="64069e3b-4bba-4a13-bd2a-bf9e48a69984">
       <compSimulinkFunctionCatalog></compSimulinkFunctionCatalog>
     </simulinkFunctions>
     <sltpContext type="sltp.mm.core.Context" uuid="020b2e54-bff3-4e3c-8d0b-6f685c561a85">
@@ -324,19 +324,19 @@
         </subgraph>
       </rootTask>
     </sltpContext>
-    <stateWriterToOwnerMap type="ModelRefInfoRepo.StateWriterInfo" uuid="07b2c290-86c8-4b82-bb50-0c7221d6163c"/>
-    <stoClientDataRegistry type="sto.ClientDataRegistry" uuid="58fb8df8-1496-4ae4-91c1-c23c6096eab9">
-      <dataSets type="sto.ClientClockNamedDataSet" uuid="0a31ebc9-a9a2-4799-aab1-2959737437af">
+    <stateWriterToOwnerMap type="ModelRefInfoRepo.StateWriterInfo" uuid="fbe375af-5c0c-4ea6-965c-f162d108d26b"/>
+    <stoClientDataRegistry type="sto.ClientDataRegistry" uuid="fe42901f-0807-453e-aa06-b8d2040d2c84">
+      <dataSets type="sto.ClientClockNamedDataSet" uuid="7ac109e2-905b-4554-a49f-a33958e58fa3">
         <tag>sltpEvents</tag>
       </dataSets>
-      <dataSets type="sto.ClientTaskHierarchyElementNamedDataSet" uuid="8451c0e3-fbfe-436d-bd29-f6be264c6c14">
+      <dataSets type="sto.ClientTaskHierarchyElementNamedDataSet" uuid="42def7d7-19b6-49db-9ff8-50b5da11afbb">
         <tag>sltpTaskGroups</tag>
       </dataSets>
-      <dataSets type="sto.ClientTaskHierarchyElementNamedDataSet" uuid="dc22d59b-b0fb-4f68-b420-7fb76e2e4edf">
-        <dSet type="ModelRefInfoRepo.SltpTaskData" uuid="c360583c-b17f-48cb-a987-47703d8bc626"/>
-        <tSet type="ModelRefInfoRepo.SltpTaskData" uuid="c360583c-b17f-48cb-a987-47703d8bc626">
+      <dataSets type="sto.ClientTaskHierarchyElementNamedDataSet" uuid="b9505780-11b2-4cb4-9d68-98ee3bf70942">
+        <dSet type="ModelRefInfoRepo.SltpTaskData" uuid="2183bfff-1aae-4b0f-9a13-0b272e2c3213"/>
+        <tSet type="ModelRefInfoRepo.SltpTaskData" uuid="2183bfff-1aae-4b0f-9a13-0b272e2c3213">
           <dataName>Cont</dataName>
-          <linkedSet type="sto.ClientTaskHierarchyElementNamedDataSet" uuid="dc22d59b-b0fb-4f68-b420-7fb76e2e4edf"/>
+          <linkedSet type="sto.ClientTaskHierarchyElementNamedDataSet" uuid="b9505780-11b2-4cb4-9d68-98ee3bf70942"/>
           <id type="sto.TaskHierarchyElementId">
             <clockId>SpringMotorModel_1_::defaultTimer</clockId>
             <id>_task0</id>
@@ -345,6 +345,6 @@
         <tag>sltpTasks</tag>
       </dataSets>
     </stoClientDataRegistry>
-    <varTsUIDMap type="ModelRefInfoRepo.VarTsUIDMap" uuid="cebe76e6-b58c-43ad-8db2-f5c792f4ccc0"/>
+    <varTsUIDMap type="ModelRefInfoRepo.VarTsUIDMap" uuid="4dcc6c80-df6a-4e7d-8552-4c7d7a7219bc"/>
   </ModelRefInfoRepo.ModelRefInfoRoot>
 </MF0>
