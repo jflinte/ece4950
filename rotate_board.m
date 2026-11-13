@@ -9,6 +9,6 @@ function rotate_board(angle_deg, controller)
     if ~isempty(inst) && isvalid(inst)
         inst.rotate_board(angle_deg);
     else
-        fprintf('[HARDWARE] rotate_board(%d°)\n', round(double(angle_deg)));
+        fprintf('[HARDWARE] rotate_board(%.17g°)\n', double(angle_deg));
     end
 end

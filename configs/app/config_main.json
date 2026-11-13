@@ -59,6 +59,14 @@
     "magnet_cost_per_activation": 2,
     "verbosity": "HIGH"
   },
+  "arm_thresholds": {
+    "up_deg": 10,
+    "down_deg": 98
+  },
+  "hardware_timing": {
+    "rotate_board_ms": 300,
+    "move_arm_ms": 300
+  },
   "simulation_timing": {
     "rotate_board_ms": 300,
     "move_arm_ms": 300,

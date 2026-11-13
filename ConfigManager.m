@@ -50,6 +50,12 @@ classdef ConfigManager < handle
             'move_arm_ms', 300, ...
             'activate_magnet_ms', 10)
 
+        arm_thresholds = struct('up_deg', 10, 'down_deg', 98)
+
+        hardware_timing = struct( ...
+            'rotate_board_ms', 300, ...
+            'move_arm_ms', 300)
+
         board_geometry = struct( ...
             'angles', [0, 60, 120, 180, 240, 300], ...
             'reference_axis_deg', 120, ...
@@ -75,6 +81,8 @@ classdef ConfigManager < handle
         function apply_input(obj, config_input)
             % APPLY_INPUT Parses JSON file path, struct, or mode string.
             if isa(config_input, 'ConfigManager')
+                obj.merge_struct(struct('arm_thresholds', config_input.arm_thresholds, ...
+                    'hardware_timing', config_input.hardware_timing));
                 obj.config_file = config_input.config_file;
                 obj.execution_mode = config_input.execution_mode;
                 obj.simulation = config_input.simulation;
@@ -143,6 +151,59 @@ classdef ConfigManager < handle
 
         function merge_struct(obj, data)
             % MERGE_STRUCT Applies decoded JSON struct fields over defaults.
+            % Validate before applying either hardware group, including on copies.
+            arms = obj.arm_thresholds;
+            if isfield(data, 'arm_thresholds')
+                source = data.arm_thresholds;
+                if ~isstruct(source) || ~isscalar(source)
+                    error('ConfigManager:InvalidArmThresholds', ...
+                        'arm_thresholds must be a scalar struct with up_deg and down_deg.');
+                end
+                for field = {'up_deg', 'down_deg'}
+                    if isfield(source, field{1})
+                        arms.(field{1}) = source.(field{1});
+                    end
+                end
+            end
+            for field = {'up_deg', 'down_deg'}
+                value = arms.(field{1});
+                if ~isnumeric(value) || ~isreal(value) || ~isscalar(value) || ...
+                        ~isfinite(value) || value < 0 || value > 180
+                    error('ConfigManager:InvalidArmThresholds', ...
+                        'arm_thresholds.%s must be a finite real scalar in [0, 180] degrees.', field{1});
+                end
+                arms.(field{1}) = double(value);
+            end
+            if arms.up_deg == arms.down_deg
+                error('ConfigManager:InvalidArmThresholds', ...
+                    'arm_thresholds.up_deg and down_deg must be distinct.');
+            end
+
+            timing = obj.hardware_timing;
+            if isfield(data, 'hardware_timing')
+                source = data.hardware_timing;
+                if ~isstruct(source) || ~isscalar(source)
+                    error('ConfigManager:InvalidHardwareTiming', ...
+                        'hardware_timing must be a scalar struct with actuator delays in milliseconds.');
+                end
+                for field = {'rotate_board_ms', 'move_arm_ms'}
+                    if isfield(source, field{1})
+                        timing.(field{1}) = source.(field{1});
+                    end
+                end
+            end
+            for field = {'rotate_board_ms', 'move_arm_ms'}
+                value = timing.(field{1});
+                if ~isnumeric(value) || ~isreal(value) || ~isscalar(value) || ...
+                        ~isfinite(value) || value < 0
+                    error('ConfigManager:InvalidHardwareTiming', ...
+                        'hardware_timing.%s must be a nonnegative finite real scalar in milliseconds.', field{1});
+                end
+                timing.(field{1}) = double(value);
+            end
+            obj.arm_thresholds = arms;
+            obj.hardware_timing = timing;
+
             if isfield(data, 'simulation')
                 obj.simulation = logical(data.simulation);
                 if obj.simulation

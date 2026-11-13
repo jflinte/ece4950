@@ -149,7 +149,34 @@ The algorithm is run. It determines how to quickly move all of the points into t
 
 To pick up or drop a washer, it needs to be at position 0 degrees. Therefore, for the next washer that needs to be moved, it needs to be rotated (the physical board actually rotates) to 0 degrees. Then a function needs to be called that picks it up. The position to where it then rotates is then moved to pos 0 degrees. A function that drops the washer is called. This cycle then repeats, using the algorithm's output to determine which washer needs to be rotated into position zero next.
 
-The functions that are called are rotate board, activate magnet (pass whether should be on or off), and move arm (pass whether up or down). These functions should be defined in external file. Because they have not yet been implemented, calling them should only print to terminal. 
+The external functions `rotate_board`, `activate_magnet`, and `move_arm` delegate to `BoardController`. Simulation updates the virtual board; live control writes the running, connected Simulink model. Calls without a controller or active instance print diagnostics.
+
+### Live actuator setup
+
+Build and deploy the updated `SpringMotorModel_1_.slx` to the Arduino Mega 2560, then run and connect it in external mode before starting live control. Camera availability alone does not establish an actuator connection. Host parameter edits to a stopped or disconnected model do not command hardware; live commands reject those states.
+
+The model requires the Arduino Simulink support package and the custom `Encoder_arduino` System object on the MATLAB path. That custom class is not included in this checkout; obtain the existing encoder implementation before compiling or deploying. Loading the model also runs its existing `PreLoadFcn` (`app`), which opens the default simulation UI.
+
+| Command | Model target | Meaning |
+| --- | --- | --- |
+| `rotate_board(delta_deg)` | `Constant1` | Relative board rotation converted to an absolute commanded target |
+| `move_arm('up')`, `move_arm('down')` | `Constant2` | Configured absolute servo angles; defaults 10 and 98 degrees |
+| `move_arm(angle_deg)` | `Constant2` | Absolute servo angle from 0 to 180 degrees |
+| `move_arm()` | `Constant2` | Default up position |
+| `activate_magnet('on')` / `'off'` | `MagnetCommand` | Arduino digital pin 11 HIGH / LOW |
+
+Board targets accumulate without wrapping: if `Constant1` is 120 degrees, requests of +60 and -30 write 180 and 150 degrees. The solver continues to use relative rotations. The servo remains on pin 9; the new magnet signal requires rebuilding and deploying the model.
+
+Application JSON files and `ConfigManager` expose:
+
+```json
+"arm_thresholds": { "up_deg": 10, "down_deg": 98 },
+"hardware_timing": { "rotate_board_ms": 300, "move_arm_ms": 300 }
+```
+
+Arm endpoints must be distinct angles within 0–180 degrees. Hardware delays are independently configurable nonnegative milliseconds, separate from `simulation_timing`; zero disables a delay. Board and arm commands block after writing so the next operation waits for settling, including initial arm positioning. The initial 300 ms delays are provisional and require calibration on the actual mechanism; elapsed time does not measure target completion. Live failures stop the command sequence and report context.
+
+See [Actuator Hardware Control](docs/okf/hardware/actuator_control.md) for the interface and bench verification checklist.
 
 Once a piece has been picked up or moved, the computer vision system should read the board to verify that the board state is as it is expected (i.e. if you pick up red, it should now say empty; if you set down blue, it should now say blue). Errors should be displayed in terminal, and program should be stopped. 
 
