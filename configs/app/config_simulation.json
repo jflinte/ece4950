@@ -45,6 +45,7 @@
     "activate_magnet_ms": 10
   },
   "board_geometry": {
+    "reference_axis_deg": 120,
     "angles": [0, 60, 120, 180, 240, 300],
     "image_width": 640,
     "image_height": 480,

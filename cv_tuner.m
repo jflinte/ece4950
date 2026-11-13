@@ -37,12 +37,11 @@ function varargout = cv_tuner(cam_input, config_path)
 
     %% 1. INITIALIZE DATA & GAMESTATE
     if nargin < 2 || isempty(config_path)
-        config_path = '';
         config = ConfigManager();
     else
         config = ConfigManager(config_path);
-        config_path = config.config_file;
     end
+    config_path = config.config_file;
     [color_matrix, color_names] = config.get_color_matrix();
     saved_colors = color_matrix;
 
@@ -110,9 +109,10 @@ function varargout = cv_tuner(cam_input, config_path)
     [img_height, img_width, ~] = size(firstFrame);
 
     % Reference axis definition
-    reference_axis = [img_width/2, img_height/2, img_width, img_height/2];
-    ref_point_1 = [reference_axis(1), reference_axis(2)]; % origin / center
-    ref_point_2 = [reference_axis(3), reference_axis(4)]; % horizontal axis
+    ref_point_1 = [img_width/2, img_height/2];
+    ref_offset_deg = config.board_geometry.reference_axis_deg;
+    ref_point_2 = ref_point_1 + (img_width/2) * [cosd(ref_offset_deg), -sind(ref_offset_deg)];
+    reference_axis = [ref_point_1, ref_point_2];
 
     % Internal state
     current_frame = firstFrame;
@@ -151,7 +151,7 @@ function varargout = cv_tuner(cam_input, config_path)
 
     % Reference axis overlays
     hold(ax_live, 'on');
-    plot(ax_live, [0, img_width], [reference_axis(2), reference_axis(4)], 'g--', 'LineWidth', 2);
+    plot(ax_live, [reference_axis(1), reference_axis(3)], [reference_axis(2), reference_axis(4)], 'g--', 'LineWidth', 2);
     plot(ax_live, reference_axis(1), reference_axis(2), 'go', ...
         'MarkerFaceColor', [0, 0.85, 0], 'MarkerEdgeColor', 'k', 'MarkerSize', 8, 'LineWidth', 1.5);
     hold(ax_live, 'off');
@@ -588,7 +588,7 @@ function varargout = cv_tuner(cam_input, config_path)
                     end
 
                     % Angle relative to reference axis
-                    ang = image_processing.calculate_angle([objects(i).x, objects(i).y], ref_point_1, ref_point_2);
+                    ang = mod(image_processing.calculate_angle(ref_point_2, ref_point_1, [objects(i).x, objects(i).y]), 360);
                     objects(i).angle = ang;
                 end
             end

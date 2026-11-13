@@ -26,12 +26,17 @@ function testLoadsEditsAndSavesConfig(testCase)
     path = [tempname, '.json'];
     data = jsondecode(fileread(fullfile('configs', 'app', 'config_simulation.json')));
     data.extra_marker = 'preserve-me';
+    data.board_geometry.reference_axis_deg = 300;
     data.canonical_colors.red = [11 22 33];
     data.washer_qualification.area_min = 1234;
     writeJson(path, data);
     cleanupFile = onCleanup(@() deleteIfExists(path)); %#ok<NASGU>
     [fig, state] = cv_tuner('synthetic', path);
     cleanupFigure = onCleanup(@() closeIfValid(fig)); %#ok<NASGU>
+    axisLine = findall(fig, 'Type', 'line', 'LineStyle', '--');
+    verifyNumElements(testCase, axisLine, 1);
+    delta = [diff(axisLine.XData), diff(axisLine.YData)];
+    verifyEqual(testCase, mod(atan2d(-delta(2), delta(1)), 360), 300, 'AbsTol', 1e-10);
     openButton = findall(fig, 'Tag', 'openColors');
     openButton.ButtonPushedFcn(openButton, []);
     popup = findall(groot, 'Tag', 'cvTunerColors');
@@ -49,6 +54,10 @@ function testLoadsEditsAndSavesConfig(testCase)
         obj = state.detected_objects(k);
         [~, expected] = image_processing.quantize_object_color(obj.rgb_mean, state.available_colors);
         verifyEqual(testCase, obj.color_quant, expected);
+        center = [size(state.images.image_background, 2), size(state.images.image_background, 1)] / 2;
+        point = [obj.x, obj.y] - center;
+        expectedAngle = mod(atan2d(point(2), point(1)) + 300, 360);
+        verifyEqual(testCase, obj.angle, expectedAngle, 'AbsTol', 1e-10);
     end
     colors.Data{1, 2} = 300;
     callback(colors, []);
@@ -69,27 +78,17 @@ function testLoadsEditsAndSavesConfig(testCase)
     verifyEqual(testCase, saved.cv_pipeline.iou_threshold, 0.4);
 end
 
-function testCreatesNewConfigAndReusesPath(testCase)
+function testDefaultConfigAndAxis(testCase)
     fig = cv_tuner('synthetic');
     cleanupFigure = onCleanup(@() closeIfValid(fig)); %#ok<NASGU>
-    openButton = findall(fig, 'Tag', 'openColors');
-    openButton.ButtonPushedFcn(openButton, []);
-    popup = findall(groot, 'Tag', 'cvTunerColors');
-    button = findall(popup, 'Tag', 'saveConfig');
-    button.ButtonPushedFcn(button, []);
-    status = findall(popup, 'Tag', 'configStatus').Text;
-    verifyTrue(testCase, startsWith(status, 'Saved: '));
-    path = extractAfter(status, 'Saved: ');
-    cleanupFile = onCleanup(@() deleteIfExists(path)); %#ok<NASGU>
-    verifyEqual(testCase, string(fileparts(path)), string(fullfile(pwd, 'configs', 'app')));
-    saved = jsondecode(fileread(path));
-    verifyTrue(testCase, isfield(saved, 'board_geometry'));
-    field = findall(fig, 'Tag', 'areaMin');
-    field.Value = 2222;
-    button.ButtonPushedFcn(button, []);
-    verifyEqual(testCase, findall(popup, 'Tag', 'configStatus').Text, status);
-    saved = jsondecode(fileread(path));
-    verifyEqual(testCase, saved.washer_qualification.area_min, 2222);
+    cfg = ConfigManager(ConfigManager.default_config_path());
+    verifyEqual(testCase, findall(fig, 'Tag', 'areaMin').Value, cfg.washer_qualification.area_min);
+    lines = findall(fig, 'Type', 'line', 'LineStyle', '--');
+    verifyNotEmpty(testCase, lines);
+    delta = [lines(1).XData(2)-lines(1).XData(1), lines(1).YData(2)-lines(1).YData(1)];
+    verifyEqual(testCase, mod(atan2d(-delta(2), delta(1)), 360), cfg.board_geometry.reference_axis_deg, 'AbsTol', 1e-10);
+    legacy = ConfigManager(struct());
+    verifyEqual(testCase, legacy.board_geometry.reference_axis_deg, 120);
 end
 
 function writeJson(path, data)
