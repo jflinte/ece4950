@@ -2,7 +2,7 @@
 type: "Method"
 title: "Washer Object Detection Pipeline"
 description: "Computer vision pipeline for detecting, segmenting, extracting geometric properties, quantizing colors, and deduplicating washer candidates on the game board."
-timestamp: "2026-11-04T17:55:00Z"
+timestamp: "2026-11-13T20:00:00Z"
 tags: ["computer-vision", "object-detection", "washer-sorting", "morphological-filtering", "color-quantization", "iou-nms"]
 ---
 
@@ -62,6 +62,8 @@ end
 This prevents dimension mismatch crashes during matrix subtraction.
 
 ### 2. Background Subtraction
+Use an empty-board reference with the same camera position and lighting as the current frame. The [Operator Interface](../projects/operator_ui.md#background-capture-workflow) provides **CAPTURE BACKGROUND** to refresh this reference during the session: remove physical washers before capture, then replace them before **READ BOARD**. In synthetic mode, capture renders the empty board without moving simulated washers. A failed explicit capture keeps the previous reference.
+
 Background subtraction isolates foreground elements using absolute channel difference:
 $$\Delta(x, y, c) = |I_{\text{bg}}(x, y, c) - I(x, y, c)|$$
 A multi-channel threshold converts difference magnitudes into a boolean foreground mask:

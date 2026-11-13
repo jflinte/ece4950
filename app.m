@@ -125,12 +125,22 @@ function varargout = app(cam_input)
     uit.CellSelectionCallback = @(~, event) table_cell_selected(event);
     uit.CellEditCallback      = @(~, event) table_cell_edited(event);
 
-    %% 5. RIGHT PANE CONTROLS (Video Stream Axes, READ BOARD, SOLVE BOARD)
+    %% 5. RIGHT PANE CONTROLS
+    solve_in_progress = false;
     ax_video = uiaxes(panel_right, ...
-        'Position', [15, 150, 435, 345], ...
+        'Position', [15, 220, 435, 275], ...
         'XTick', [], 'YTick', [], ...
         'Box', 'on');
     hold(ax_video, 'on');
+
+    btn_capture = uibutton(panel_right, 'push', ...
+        'Text', 'CAPTURE BACKGROUND', ...
+        'FontWeight', 'bold', 'FontSize', 14, ...
+        'Position', [15, 175, 435, 36]);
+    capture_status = uilabel(panel_right, ...
+        'Text', 'Clear washers from the board before capturing.', ...
+        'Position', [15, 135, 435, 36], ...
+        'WordWrap', 'on', 'FontSize', 11, 'FontColor', [0.25, 0.25, 0.25]);
 
     btn_read = uibutton(panel_right, 'push', ...
         'Text', 'READ BOARD', ...
@@ -152,6 +162,7 @@ function varargout = app(cam_input)
     %% 6. CALLBACK ATTACHMENTS
     btn_read.ButtonPushedFcn  = @(~, ~) read_board();
     btn_solve.ButtonPushedFcn = @(~, ~) solve_board();
+    btn_capture.ButtonPushedFcn = @(~, ~) capture_background();
     fig.WindowButtonMotionFcn = @(~, ~) on_mouse_hover();
     fig.CloseRequestFcn       = @(~, ~) cleanup();
 
@@ -191,6 +202,9 @@ function varargout = app(cam_input)
     fig.UserData.ax_video = ax_video;
     fig.UserData.btn_read = btn_read;
     fig.UserData.btn_solve = btn_solve;
+    fig.UserData.btn_capture = btn_capture;
+    fig.UserData.capture_status = capture_status;
+    fig.UserData.capture_background_fn = @capture_background;
     fig.UserData.read_board_fn = @read_board;
     fig.UserData.solve_board_fn = @solve_board;
     fig.UserData.select_new_washer_fn = @select_new_washer;
@@ -514,11 +528,41 @@ function varargout = app(cam_input)
         fprintf('[READ BOARD] Detection complete: identified %d valid washers.\n', detected_count);
     end
 
+    function capture_background()
+        if solve_in_progress
+            capture_status.Text = 'Background capture unavailable while solving.';
+            return;
+        end
+        try
+            candidate = boardController.capture_background_frame(true);
+            if ~(isnumeric(candidate) || islogical(candidate)) || ...
+                    isempty(candidate) || ~isreal(candidate) || ...
+                    ndims(candidate) ~= 3 || ...
+                    ~isequal(size(candidate), [img_h, img_w, 3]) || ...
+                    ~all(isfinite(candidate(:)))
+                error('app:InvalidBackground', ...
+                    'Camera must return a finite real RGB image matching the video dimensions.');
+            end
+            % Commit both references only after acquisition and validation succeed.
+            boardController.background_frame = candidate;
+            gameState.images.image_background = candidate;
+            capture_status.Text = 'Background captured for this session. Clear washers before recapturing.';
+            capture_status.FontColor = [0.1, 0.45, 0.2];
+        catch ME
+            capture_status.Text = sprintf('Capture failed: %s', ME.message);
+            capture_status.FontColor = [0.75, 0.1, 0.1];
+        end
+    end
+
     function solve_board()
         % SOLVE BOARD: Validates board read and NEW CONFIG completion, solves move
         % sequence with washer_algorithm, executes 0° piece movements and CV
         % verification via MoveExecutor, prints total solve time, updates CURRENT CONFIG,
         % and resets NEW CONFIG to "Select Washer".
+        if solve_in_progress, return; end
+        solve_in_progress = true;
+        restore_btn = onCleanup(@() restore_solve_button());
+        btn_capture.Enable = 'off';
         btn_solve.Enable = 'off';
         btn_solve.Text = 'SOLVING...';
         btn_solve.BackgroundColor = [0.6, 0.6, 0.6];
@@ -530,8 +574,6 @@ function varargout = app(cam_input)
                 'Text', char(btn_solve.Text), ...
                 'BackgroundColor', btn_solve.BackgroundColor);
         end
-
-        restore_btn = onCleanup(@() restore_solve_button());
 
         % 1. Verify CURRENT CONFIG has been read
         if any(strcmpi(uit.Data(:, 2), 'Not Read'))
@@ -609,6 +651,8 @@ function varargout = app(cam_input)
     end
 
     function restore_solve_button()
+        solve_in_progress = false;
+        if isvalid(btn_capture), btn_capture.Enable = 'on'; end
         if isvalid(fig) && isvalid(btn_solve)
             btn_solve.Enable = 'on';
             btn_solve.Text = 'SOLVE BOARD';

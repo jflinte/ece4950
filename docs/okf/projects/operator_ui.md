@@ -2,7 +2,7 @@
 type: "Project"
 title: "Washer Sorting Operator Interface"
 description: "Interactive operator UI and modular OOP backend for real-time washer detection, JSON configuration management, 0° piece movement, step-by-step CV verification, and simulation."
-timestamp: "2026-11-10T23:25:00Z"
+timestamp: "2026-11-13T20:00:00Z"
 tags: ["operator-ui", "matlab-app", "circular-linked-list", "game-state", "washer-sorting", "turntable", "modular-backend", "simulation"]
 ---
 
@@ -32,9 +32,9 @@ The interface implements a simplified two-pane layout matching `example_ui.png`:
 |  | 0°     | empty          | Select Washer  v |  |  |  - Origin reference marker (red)         |  |
 |  | 60°    | yellow         | Select Washer  v |  |  |  - Detected washer centroids & labels    |  |
 |  | 120°   | black          | Select Washer  v |  |  +------------------------------------------+  |
-|  | 180°   | red            | Select Washer  v |  |                                                |
-|  | 240°   | blue           | Select Washer  v |  |  [               READ BOARD                 ]  |
-|  | 300°   | green          | Select Washer  v |  |                                                |
+|  | 180°   | red            | Select Washer  v |  |  [          CAPTURE BACKGROUND              ]  |
+|  | 240°   | blue           | Select Washer  v |  |  Capture instructions / success / failure     |
+|  | 300°   | green          | Select Washer  v |  |  [               READ BOARD                 ]  |
 |  +--------+----------------+------------------+  |  [         SOLVE BOARD / SOLVING...         ]  |
 +--------------------------------------------------+------------------------------------------------+
 ```
@@ -52,7 +52,16 @@ The interface implements a simplified two-pane layout matching `example_ui.png`:
 - Displays the live camera feed directly inside `BOARD CONTROL` via an asynchronous 10 Hz timer (`vidTimer`), without a redundant `"VIDEO STREAM"` header.
 - Automatically falls back to a synthetic 6-slot turntable generator when hardware webcams (`'Brio 100'` or default) are unavailable, enabling full headless testing.
 - Overlays the mechanical horizontal reference alignment axis and center origin.
+- Provides `CAPTURE BACKGROUND` and a visible instruction/status label. A successful capture synchronizes `BoardController.background_frame` and `GameState.images.image_background`, so subsequent `READ BOARD` operations use the same new reference. Capture failure preserves both previous references and reports the failure in the status label.
 - When `READ BOARD` is pressed, invokes `image_processing.get_objects_from_image`, quantizes washer colors, calculates angular offsets, maps 5 detected washers and 1 empty slot to the 6 canonical stops in `CURRENT`, and resets `NEW CONFIG` to `"Select Washer"`.
+
+#### Background capture workflow
+
+1. Remove all washers from the physical board.
+2. Select **CAPTURE BACKGROUND** and check the visible success status. If capture fails, correct the reported problem and retry; the previous reference remains in use.
+3. Replace the washers, then select **READ BOARD**.
+
+Recapture after changing the lighting or camera position. The background is stored in memory for the current application session; it is not saved to disk. Capture changes neither the current nor desired configuration. In synthetic mode, capture renders an empty board while preserving the simulated washer positions. The button is disabled during a solve, and direct capture requests are also rejected until the solve ends, including after validation returns or errors.
 
 ### 3. Terminal Output & Solver Integration
 - Circular linked list state representations (`Initial LL` and `Final LL`) and solver step traces are printed directly to the MATLAB terminal (`fprintf`).

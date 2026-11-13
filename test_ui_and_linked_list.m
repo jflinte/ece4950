@@ -129,7 +129,8 @@ function test_ui_and_linked_list()
     assert(isempty(child_panels), 'Right panel should not contain a VIDEO STREAM subpanel');
 
     right_labels = findall(fig.UserData.panel_right, 'Type', 'uilabel');
-    assert(isempty(right_labels), 'Right panel should not contain solver status uilabel');
+    assert(isscalar(right_labels) && isequal(right_labels, fig.UserData.capture_status), ...
+        'Right panel should contain only the background capture status label, without solver status');
 
     % Verify 3-column table headers: POS, CURRENT CONFIG, NEW CONFIG
     uit = fig.UserData.table;

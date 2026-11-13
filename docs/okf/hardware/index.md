@@ -2,7 +2,7 @@
 type: "Index"
 title: "Hardware"
 description: "Index of hardware research documents."
-timestamp: "2026-11-13T17:45:34Z"
+timestamp: "2026-11-13T19:40:02Z"
 ---
 
 # Hardware

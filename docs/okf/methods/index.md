@@ -2,7 +2,7 @@
 type: "Index"
 title: "Methods"
 description: "Index of methods research documents."
-timestamp: "2026-11-12T21:11:27Z"
+timestamp: "2026-11-13T19:40:02Z"
 ---
 
 # Methods
