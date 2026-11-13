@@ -22,8 +22,11 @@ classdef SimulinkActuator
             if ~strcmpi(obj.api.get(model, 'SimulationMode'), 'external')
                 error('SimulinkActuator:WrongMode', 'Model %s must use external mode.', model);
             end
-            if ~strcmpi(obj.api.get(model, 'SimulationStatus'), 'running')
-                error('SimulinkActuator:ModelNotRunning', 'Model %s must be running (not stopped or paused).', model);
+            status = obj.api.get(model, 'SimulationStatus');
+            % External execution can expose host status 'external' rather than 'running'.
+            if ~any(strcmpi(status, {'running','external'}))
+                error('SimulinkActuator:ModelNotRunning', ...
+                    'Model %s must be active in external mode (SimulationStatus=%s).', model, status);
             end
             if ~strcmpi(obj.api.get(model, 'ExtModeConnected'), 'on')
                 error('SimulinkActuator:Disconnected', 'Model %s must be connected to its external target.', model);
