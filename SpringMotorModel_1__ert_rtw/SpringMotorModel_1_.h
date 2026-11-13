@@ -9,7 +9,7 @@
  *
  * Model version              : 21
  * Simulink Coder version : 26.1 (R2026a) 20-Nov-2025
- * C source code generated on : Thu Nov 12 18:40:54 2026
+ * C source code generated on : Fri Nov 13 12:18:02 2026
  *
  * Target selection: ert.tlc
  * Note: GRT includes extra infrastructure and instrumentation for prototyping
@@ -277,7 +277,7 @@ struct P_SpringMotorModel_1__T_ {
   real_T MATLABSystem_SampleTime;      /* Expression: 0.001
                                         * Referenced by: '<S1>/MATLAB System'
                                         */
-  real_T Constant1_Value;              /* Expression: 0
+  real_T Constant1_Value;              /* Expression: -87.4685
                                         * Referenced by: '<Root>/Constant1'
                                         */
   real_T desiredPosition_Value;        /* Expression: 4.655270667517297
@@ -298,7 +298,7 @@ struct P_SpringMotorModel_1__T_ {
   real_T Gain_Gain;                    /* Expression: 255/3
                                         * Referenced by: '<S1>/Gain'
                                         */
-  real_T Constant2_Value;              /* Expression: 0
+  real_T Constant2_Value;              /* Expression: 10
                                         * Referenced by: '<Root>/Constant2'
                                         */
   int32_T angular_positionrelative_countC;
