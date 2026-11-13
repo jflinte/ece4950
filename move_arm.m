@@ -12,3 +12,4 @@ function move_arm(position, controller)
         fprintf('[HARDWARE] move_arm(%s)\n', lower(strtrim(char(position))));
     end
 end
+

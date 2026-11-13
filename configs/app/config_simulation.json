@@ -2,11 +2,11 @@
   "execution_mode": "simulation",
   "simulation": true,
   "canonical_colors": {
-    "red": [160, 50, 35],
+    "red": [160, 50, 50],
     "green": [100, 150, 140],
-    "blue": [30, 50, 110],
-    "yellow": [190, 160, 80],
-    "black": [15, 15, 15]
+    "blue": [50, 100, 140],
+    "yellow": [180, 150, 50],
+    "black": [60, 60, 60]
   },
   "color_order": [
     "red",

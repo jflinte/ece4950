@@ -52,7 +52,10 @@ classdef VisionSystem < handle
             cx = img_w / 2;
             cy = img_h / 2;
             ref_point_1 = [cx, cy];
-            ref_point_2 = [img_w, cy];
+            ref_offset_deg = 120;
+            radius = img_w / 2;
+            ref_point_2 = [cx + radius * cosd(ref_offset_deg), ...
+               cy - radius * sind(ref_offset_deg)];
 
             % 1. Run image_processing with configured CV parameters
             cv_opts = obj.config.cv_pipeline;

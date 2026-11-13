@@ -7,9 +7,9 @@
  *
  * Code generation for model "SpringMotorModel_1_".
  *
- * Model version              : 20
+ * Model version              : 21
  * Simulink Coder version : 26.1 (R2026a) 20-Nov-2025
- * C source code generated on : Thu Nov 12 16:05:18 2026
+ * C source code generated on : Thu Nov 12 18:40:54 2026
  *
  * Target selection: ert.tlc
  * Note: GRT includes extra infrastructure and instrumentation for prototyping

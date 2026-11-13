@@ -54,14 +54,14 @@ classdef GameState < handle
             obj.available_colors = [
                 160,  50,  35;
                 100, 150, 140;
-                 30,  50, 110;
+                 50,  100, 140;
                 190, 160,  80;
                  15,  15,  15
             ];
             obj.default_color_pool = {'red', 'green', 'blue', 'yellow', 'black', 'empty'};
             obj.color_map = containers.Map( ...
                 obj.color_names, ...
-                {[160, 50, 35], [100, 150, 140], [30, 50, 110], [190, 160, 80], [15, 15, 15]});
+                {[160, 50, 35], [100, 150, 140], [50, 100, 140], [190, 160, 80], [15, 15, 15]});
             obj.current_configuration = repmat({'Not Read'}, 6, 1);
             obj.desired_configuration = repmat({'Select Washer'}, 6, 1);
         end

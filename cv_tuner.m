@@ -1045,7 +1045,7 @@ function varargout = cv_tuner(cam_input, config_path)
         sim_colors = [
             160,  50,  35;   % Red
             100, 150, 140;   % Green
-             30,  50, 110;   % Blue
+             65,  100, 140;   % Blue
             190, 160,  80;   % Yellow
              15,  15,  15    % Black
         ];
