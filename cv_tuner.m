@@ -112,7 +112,6 @@ function varargout = cv_tuner(cam_input, config_path)
     ref_point_1 = [img_width/2, img_height/2];
     ref_offset_deg = config.board_geometry.reference_axis_deg;
     ref_point_2 = ref_point_1 + (img_width/2) * [cosd(ref_offset_deg), -sind(ref_offset_deg)];
-    reference_axis = [ref_point_1, ref_point_2];
 
     % Internal state
     current_frame = firstFrame;
@@ -151,9 +150,7 @@ function varargout = cv_tuner(cam_input, config_path)
 
     % Reference axis overlays
     hold(ax_live, 'on');
-    plot(ax_live, [reference_axis(1), reference_axis(3)], [reference_axis(2), reference_axis(4)], 'g--', 'LineWidth', 2);
-    plot(ax_live, reference_axis(1), reference_axis(2), 'go', ...
-        'MarkerFaceColor', [0, 0.85, 0], 'MarkerEdgeColor', 'k', 'MarkerSize', 8, 'LineWidth', 1.5);
+    alignment = BoardAlignmentOverlay(ax_live, [img_height,img_width], config.board_geometry);
     hold(ax_live, 'off');
 
     btn_toggle_stream = uibutton(pnl_live, 'push', ...
@@ -162,13 +159,17 @@ function varargout = cv_tuner(cam_input, config_path)
         'ButtonPushedFcn', @(~, ~) toggle_stream());
 
     if is_synthetic
-        stream_mode_str = 'Stream: Synthetic Mock (Active)';
+        stream_mode_str = 'Synthetic stream';
     else
-        stream_mode_str = 'Stream: Live Hardware Camera';
+        stream_mode_str = 'Live camera stream';
     end
     lbl_stream_fps = uilabel(pnl_live, ...
         'Text', stream_mode_str, ...
-        'Position', [130, 10, 300, 28]);
+        'Position', [130, 10, 130, 28]);
+    uilabel(pnl_live,'Text','Ref (deg)', 'Position',[265,10,65,28]);
+    num_reference = uieditfield(pnl_live,'numeric', 'Tag','referenceAngle', ...
+        'Position',[335,10,95,28], 'Value',mod(ref_offset_deg,360), ...
+        'ValueChangedFcn',@(~,~) on_reference_angle_changed());
 
     % ---------------------------------------------------------------------
     % Panel 2: Processed Detection View (Top-Center)
@@ -408,6 +409,27 @@ function varargout = cv_tuner(cam_input, config_path)
 
     %% 5. CALLBACKS & PIPELINE FUNCTIONS
 
+    function on_reference_angle_changed()
+        angle = num_reference.Value;
+        if ~isscalar(angle) || ~isreal(angle) || ~isfinite(angle)
+            num_reference.Value = mod(ref_offset_deg,360);
+            return;
+        end
+        ref_offset_deg = mod(angle,360);
+        num_reference.Value = ref_offset_deg;
+        config.board_geometry.reference_axis_deg = ref_offset_deg;
+        ref_point_2 = ref_point_1 + (img_width/2)*[cosd(ref_offset_deg),-sind(ref_offset_deg)];
+        alignment.setAngle(ref_offset_deg);
+        % Motor alignment consumes cached objects, so refresh those angles too.
+        for k = 1:numel(current_objects)
+            current_objects(k).angle = mod(image_processing.calculate_angle( ...
+                ref_point_2,ref_point_1,[current_objects(k).x,current_objects(k).y]),360);
+        end
+        gameState.detected_objects = current_objects;
+        refresh_object_list();
+        update_inspector();
+    end
+
     function open_color_popup()
         if ~isempty(color_popup) && isvalid(color_popup)
             figure(color_popup);
@@ -465,6 +487,10 @@ function varargout = cv_tuner(cam_input, config_path)
             if ~isfield(data, 'canonical_colors'), data.canonical_colors = struct(); end
             if ~isfield(data, 'washer_qualification'), data.washer_qualification = struct(); end
             if ~isfield(data, 'cv_pipeline'), data.cv_pipeline = struct(); end
+            if ~isfield(data, 'board_geometry'), data.board_geometry = struct(); end
+            data.board_geometry.reference_axis_deg = config.board_geometry.reference_axis_deg;
+            % These operator-only options are not edited by the tuner.
+            if ~isfield(data, 'app_ui'), data.app_ui = config.app_ui; end
             for color_idx = 1:numel(color_names)
                 data.canonical_colors.(color_names{color_idx}) = saved_colors(color_idx, :);
             end
@@ -520,11 +546,7 @@ function varargout = cv_tuner(cam_input, config_path)
             lbl_stream_fps.Text = 'Stream: Paused';
         else
             btn_toggle_stream.Text = 'Pause Stream';
-            if is_synthetic
-                lbl_stream_fps.Text = 'Stream: Synthetic Mock (Active)';
-            else
-                lbl_stream_fps.Text = 'Stream: Live Hardware Camera';
-            end
+            lbl_stream_fps.Text = stream_mode_str;
         end
     end
 

@@ -127,6 +127,7 @@ function varargout = app(cam_input)
 
     %% 5. RIGHT PANE CONTROLS
     solve_in_progress = false;
+    reference_dragging = false;
     ax_video = uiaxes(panel_right, ...
         'Position', [15, 220, 435, 275], ...
         'XTick', [], 'YTick', [], ...
@@ -141,6 +142,11 @@ function varargout = app(cam_input)
         'Text', 'Clear washers from the board before capturing.', ...
         'Position', [15, 135, 435, 36], ...
         'WordWrap', 'on', 'FontSize', 11, 'FontColor', [0.25, 0.25, 0.25]);
+    if ~config_mgr.app_ui.enable_background_capture
+        btn_capture.Visible = 'off';
+        btn_capture.Enable = 'off';
+        capture_status.Visible = 'off';
+    end
 
     btn_read = uibutton(panel_right, 'push', ...
         'Text', 'READ BOARD', ...
@@ -163,13 +169,15 @@ function varargout = app(cam_input)
     btn_read.ButtonPushedFcn  = @(~, ~) read_board();
     btn_solve.ButtonPushedFcn = @(~, ~) solve_board();
     btn_capture.ButtonPushedFcn = @(~, ~) capture_background();
-    fig.WindowButtonMotionFcn = @(~, ~) on_mouse_hover();
+    fig.WindowButtonMotionFcn = @(~, ~) on_mouse_motion();
+    fig.WindowButtonUpFcn = @(~, ~) end_reference_drag();
     fig.CloseRequestFcn       = @(~, ~) cleanup();
 
     moveExecutor.frame_update_callback = @(frm, washers) update_stream_and_overlays(frm, washers);
 
     %% 7. VIDEO STREAM TIMER INITIALIZATION
     h_img = [];
+    alignment = [];
     h_overlays = gobjects(0);
 
     % Render initial live frame
@@ -205,6 +213,9 @@ function varargout = app(cam_input)
     fig.UserData.btn_capture = btn_capture;
     fig.UserData.capture_status = capture_status;
     fig.UserData.capture_background_fn = @capture_background;
+    fig.UserData.start_reference_drag_fn = @start_reference_drag;
+    fig.UserData.move_reference_drag_fn = @move_reference_drag;
+    fig.UserData.end_reference_drag_fn = @end_reference_drag;
     fig.UserData.read_board_fn = @read_board;
     fig.UserData.solve_board_fn = @solve_board;
     fig.UserData.select_new_washer_fn = @select_new_washer;
@@ -249,6 +260,51 @@ function varargout = app(cam_input)
         end
         [avail_list, ~] = get_row_available_colors(active_row);
         uit.ColumnFormat = {'char', 'char', avail_list};
+    end
+
+    function on_mouse_motion()
+        if reference_dragging
+            move_reference_drag();
+        else
+            on_mouse_hover();
+        end
+    end
+
+    function start_reference_drag()
+        if ~config_mgr.app_ui.enable_reference_drag || solve_in_progress
+            return;
+        end
+        reference_dragging = true;
+    end
+
+    function move_reference_drag(point)
+        if ~reference_dragging || ~config_mgr.app_ui.enable_reference_drag || solve_in_progress
+            reference_dragging = false;
+            return;
+        end
+        if nargin < 1
+            point = ax_video.CurrentPoint(1,1:2);
+        end
+        if numel(point) ~= 2 || ~isreal(point) || any(~isfinite(point)) || ...
+                point(1)<1 || point(1)>img_w || point(2)<1 || point(2)>img_h
+            return;
+        end
+        delta = reshape(point,1,2)-[cx,cy];
+        if norm(delta)<2, return; end
+        angle = mod(atan2d(-delta(2),delta(1)),360);
+        if abs(angle-config_mgr.board_geometry.reference_axis_deg)<1e-8, return; end
+        config_mgr.board_geometry.reference_axis_deg = angle;
+        alignment.setAngle(angle);
+        % A previous board read maps colors using the previous calibration.
+        uit.Data(:,2) = repmat({'Not Read'},6,1);
+        delete(h_overlays(isvalid(h_overlays)));
+        h_overlays = gobjects(0);
+        sync_all_and_update_ui(false);
+        fprintf('[ALIGNMENT] Reference angle: %.3f degrees\n',angle);
+    end
+
+    function end_reference_drag()
+        reference_dragging = false;
     end
 
     function on_mouse_hover()
@@ -441,11 +497,11 @@ function varargout = app(cam_input)
             h_img = imshow(frame, 'Parent', ax_video);
             hold(ax_video, 'on');
 
-            % Green horizontal reference alignment axis
-            plot(ax_video, [0, img_w], [cy, cy], 'g--', 'LineWidth', 1.5);
-
-            % Red center origin dot
-            plot(ax_video, cx, cy, 'r+', 'MarkerSize', 10, 'LineWidth', 2);
+            alignment = BoardAlignmentOverlay(ax_video, [img_h,img_w], config_mgr.board_geometry);
+            if config_mgr.app_ui.enable_reference_drag
+                set(alignment.Reference, 'HitTest','on', 'PickableParts','visible', ...
+                    'ButtonDownFcn', @(~,~) start_reference_drag());
+            end
             ax_video.Visible = 'off';
         else
             set(h_img, 'CData', frame);
@@ -529,6 +585,7 @@ function varargout = app(cam_input)
     end
 
     function capture_background()
+        if ~config_mgr.app_ui.enable_background_capture, return; end
         if solve_in_progress
             capture_status.Text = 'Background capture unavailable while solving.';
             return;
@@ -560,6 +617,7 @@ function varargout = app(cam_input)
         % verification via MoveExecutor, prints total solve time, updates CURRENT CONFIG,
         % and resets NEW CONFIG to "Select Washer".
         if solve_in_progress, return; end
+        end_reference_drag();
         solve_in_progress = true;
         restore_btn = onCleanup(@() restore_solve_button());
         btn_capture.Enable = 'off';
@@ -652,7 +710,13 @@ function varargout = app(cam_input)
 
     function restore_solve_button()
         solve_in_progress = false;
-        if isvalid(btn_capture), btn_capture.Enable = 'on'; end
+        if isvalid(btn_capture)
+            if config_mgr.app_ui.enable_background_capture
+                btn_capture.Enable = 'on';
+            else
+                btn_capture.Enable = 'off';
+            end
+        end
         if isvalid(fig) && isvalid(btn_solve)
             btn_solve.Enable = 'on';
             btn_solve.Text = 'SOLVE BOARD';
@@ -662,6 +726,7 @@ function varargout = app(cam_input)
     end
 
     function cleanup()
+        end_reference_drag();
         try
             if ~isempty(vidTimer) && isvalid(vidTimer)
                 stop(vidTimer);

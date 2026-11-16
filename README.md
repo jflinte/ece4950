@@ -1,7 +1,6 @@
 # ECE 4950
 
 ## Ideas
-- Show angle positions on ui (like unit circle)
 - Algorithm improvements
     - Software is faster than hardware, so go through exhaustive number of permutations to reach approximate optimum solution. A 100, 200, or even 700 ms delay is insignificant compared to the time required for washer movement (I would guess)
     - A washer has to be at postion 0 degrees to be moved, so the starting position should favor washers already near 0
@@ -189,3 +188,20 @@ Once a piece has been picked up or moved, the computer vision system should read
 ### Testing
 Because the physical board is currently not connected, replace the video stream and functions that adjust board with simulation (configured via `config_simulation.json`). The simulation has an empty board for the background image and places the default washers (`red`, `black`, `yellow`, `green`, `blue`, `empty`) in random configuration. Moving the board, as stated in [Moving Pieces](#moving-pieces), updates the simulation dynamically.
 
+
+### Reference alignment and deployment settings
+
+Both UIs draw a green radial reference and translucent slot notches labeled with slot number and relative angle. The origin stays at the image center. In `app`, drag the green line or its endpoint to adjust `board_geometry.reference_axis_deg`; the MATLAB terminal prints the new angle. Dragging updates calibration for this session and invalidates CURRENT CONFIG, so select **READ BOARD** again before solving. Target selections remain intact. Calibration is unavailable during a solve.
+
+In `cv_tuner`, edit **Ref (deg)** to adjust the same reference without dragging. Cached detection angles and the inspector update immediately. Use **Colors / Save → Save Config** to persist the angle. Angles use x-right/y-down image coordinates: the reference endpoint is `[cx+r*cosd(ref), cy-r*sind(ref)]`, and slot `a` lies in direction `a-ref`.
+
+For a deployment configuration, independently disable operator calibration controls:
+
+```json
+"app_ui": {
+  "enable_background_capture": false,
+  "enable_reference_drag": false
+}
+```
+
+These fields accept JSON booleans and default to `true` when omitted. The supplied configs enable both for fine-tuning. Setting capture to `false` hides and guards the app's background-capture button; setting drag to `false` keeps the reference visible and fixed. These options apply to `app`; the separate tuner retains calibration controls and preserves deployment settings when saving. Background acquisition at startup is unchanged, and backgrounds are still session-only. To ship a tuned reference, save its angle to the deployment JSON and disable dragging there.

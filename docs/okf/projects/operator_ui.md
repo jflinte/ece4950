@@ -2,7 +2,7 @@
 type: "Project"
 title: "Washer Sorting Operator Interface"
 description: "Interactive operator UI and modular OOP backend for real-time washer detection, JSON configuration management, 0° piece movement, step-by-step CV verification, and simulation."
-timestamp: "2026-11-13T20:00:00Z"
+timestamp: "2026-11-16T14:10:20Z"
 tags: ["operator-ui", "matlab-app", "circular-linked-list", "game-state", "washer-sorting", "turntable", "modular-backend", "simulation"]
 ---
 
@@ -28,7 +28,7 @@ The interface implements a simplified two-pane layout matching `example_ui.png`:
 |                                                  |                                                |
 |  +--------+----------------+------------------+  |  +------------------------------------------+  |
 |  | POS    | CURRENT CONFIG | NEW CONFIG       |  |  | Live Video Feed / Synthetic Turntable    |  |
-|  +--------+----------------+------------------+  |  |  - Horizontal alignment axis (green)     |  |
+|  +--------+----------------+------------------+  |  |  - Radial reference + labeled slot notches     |  |
 |  | 0°     | empty          | Select Washer  v |  |  |  - Origin reference marker (red)         |  |
 |  | 60°    | yellow         | Select Washer  v |  |  |  - Detected washer centroids & labels    |  |
 |  | 120°   | black          | Select Washer  v |  |  +------------------------------------------+  |
@@ -120,3 +120,11 @@ The operator interface, modular OOP backend, and linked list representations are
 - [Washer Rearrangement Algorithm](../methods/washer_rearrangement_algorithm.md)
 - [Washer Object Detection Pipeline](../methods/washer_object_detection.md)
 - [Computer Vision Tuner UI](./cv_tuner_ui.md)
+
+## Reference calibration and deployment
+
+`BoardAlignmentOverlay` renders the configured reference as a green radius from the fixed image center, with semi-transparent tangential slot notches and outer labels showing slot number / relative angle. Dragging the line or endpoint updates the in-memory `board_geometry.reference_axis_deg` and prints the angle. A change resets CURRENT CONFIG to Not Read and clears detected-washer graphics, preserving desired selections; READ BOARD must run again before solving. Dragging is canceled and blocked during solving. Figure motion continues to support table hover outside a drag.
+
+The JSON `app_ui.enable_background_capture` and `app_ui.enable_reference_drag` boolean fields default independently to true. Set either to false for deployment: capture false hides the capture button and prompt and guards the callback; drag false keeps the overlay visible without calibration interaction. Solve completion does not re-enable a forbidden control. Startup background acquisition remains unchanged; captured images and app angle edits remain session-only. Persist the final angle in the configuration before shipping.
+
+The [CV tuner](./cv_tuner_ui.md) provides numeric angle editing and explicit saving. Reference direction is `[cosd(ref), -sind(ref)]`; configured relative slot `a` is drawn in image direction `a-ref`, consistent with [washer object detection](../methods/washer_object_detection.md).
