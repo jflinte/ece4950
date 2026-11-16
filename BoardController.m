@@ -23,6 +23,7 @@ classdef BoardController < handle
 
         % Cumulative board rotation in degrees
         cumulative_rotation = 0
+        simulation_rotation_residual_deg = 0
 
         % Arm and magnet physical/simulated state at 0°
         arm_position = 'up'     % 'up', 'down', or an intermediate numeric angle
@@ -136,6 +137,7 @@ classdef BoardController < handle
             perm_idx = randperm(6);
             obj.world_slots = pool(perm_idx);
             obj.cumulative_rotation = 0;
+            obj.simulation_rotation_residual_deg = 0;
             obj.held_washer = 'empty';
             obj.is_magnet_on = false;
             obj.arm_position = 'up';
@@ -152,6 +154,8 @@ classdef BoardController < handle
                 clean_slots{k} = c_name;
             end
             obj.world_slots = clean_slots;
+            obj.cumulative_rotation = 0;
+            obj.simulation_rotation_residual_deg = 0;
             obj.held_washer = 'empty';
         end
 
@@ -176,7 +180,10 @@ classdef BoardController < handle
                 obj.execute_live('rotate_board', angle_deg, 'Constant1', target, delay_ms);
             else
                 obj.simulation_command('rotate_board', angle_deg, delay_ms);
-                obj.world_slots = circshift(obj.world_slots, round(angle_deg / 60));
+                total = obj.simulation_rotation_residual_deg + angle_deg;
+                slot_shift = round(total / 60);
+                obj.world_slots = circshift(obj.world_slots, slot_shift);
+                obj.simulation_rotation_residual_deg = total - slot_shift * 60;
             end
             obj.cumulative_rotation = mod(obj.cumulative_rotation + angle_deg, 360);
         end
@@ -219,7 +226,8 @@ classdef BoardController < handle
 
             if obj.is_simulation
                 % If arm is currently down at 0° (slot 1):
-                if isequal(obj.arm_position, 'down')
+                aligned = abs(obj.simulation_rotation_residual_deg) <= obj.config.rotation_alignment.tolerance_deg;
+                if isequal(obj.arm_position, 'down') && aligned
                     if is_on && ~prev_magnet
                         % Engage washer at 0° (slot 1)
                         if strcmp(obj.held_washer, 'empty') && ~strcmp(obj.world_slots{1}, 'empty')
@@ -233,7 +241,7 @@ classdef BoardController < handle
                             obj.held_washer = 'empty';
                         end
                     end
-                elseif ~is_on && ~strcmp(obj.held_washer, 'empty')
+                elseif ~is_on && ~strcmp(obj.held_washer, 'empty') && aligned
                     % If magnet deactivated while holding a washer, it drops to 0° (slot 1)
                     obj.world_slots{1} = obj.held_washer;
                     obj.held_washer = 'empty';
@@ -283,7 +291,8 @@ classdef BoardController < handle
             end
             obj.arm_position = position_state;
             obj.arm_angle_deg = target;
-            if obj.is_simulation && isequal(position_state,'down') && obj.is_magnet_on
+            if obj.is_simulation && isequal(position_state,'down') && obj.is_magnet_on && ...
+                    abs(obj.simulation_rotation_residual_deg) <= obj.config.rotation_alignment.tolerance_deg
                 if strcmp(obj.held_washer,'empty') && ~strcmp(obj.world_slots{1},'empty')
                     obj.held_washer = obj.world_slots{1};
                     obj.world_slots{1} = 'empty';
@@ -315,8 +324,10 @@ classdef BoardController < handle
             bg = obj.render_synthetic_board('background', {});
         end
 
-        function frame = get_frame(obj)
+        function frame = get_frame(obj, strict)
             % GET_FRAME Returns the current camera snapshot or simulated board image.
+            % Strict execution captures must never substitute a synthetic frame.
+            if nargin < 2, strict = false; end
             if ~obj.is_simulation && ~isempty(obj.cam)
                 try
                     if isobject(obj.cam)
@@ -326,8 +337,15 @@ classdef BoardController < handle
                         frame = obj.cam.snapshot();
                         return;
                     end
-                catch
+                catch ME
+                    if strict
+                        error('BoardController:CameraCaptureFailed', ...
+                            'Camera capture failed: %s', ME.message);
+                    end
                 end
+            end
+            if strict && ~obj.is_simulation
+                error('BoardController:CameraUnavailable', 'No usable live camera is available.');
             end
             frame = obj.render_synthetic_board('live', obj.world_slots);
         end
@@ -381,7 +399,8 @@ classdef BoardController < handle
                 end
 
                 w_rgb = washer_rgb_map(c_name);
-                ang = obj.angles(k);
+                ang = obj.angles(k) - obj.config.board_geometry.reference_axis_deg + ...
+                    obj.simulation_rotation_residual_deg;
                 wx = b_cx + r_pos * cosd(ang);
                 wy = b_cy + r_pos * sind(ang);
 

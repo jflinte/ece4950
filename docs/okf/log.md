@@ -30,3 +30,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-13T19:40:02Z: Documented operator background capture workflow, session reference synchronization, synthetic behavior, and solve guard (Issue #11).
 
 - 2026-11-16T14:03:32Z: Documented radial alignment overlays, calibration interactions, and deployment UI flags for issue #13
+
+- 2026-11-16T17:18:29Z: Document closed-loop board alignment and adaptive rotation tuning
