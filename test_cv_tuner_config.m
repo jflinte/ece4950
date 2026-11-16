@@ -26,6 +26,8 @@ function testLoadsEditsAndSavesConfig(testCase)
     path = [tempname, '.json'];
     data = jsondecode(fileread(fullfile('configs', 'app', 'config_simulation.json')));
     data.extra_marker = 'preserve-me';
+    data.app_ui = struct('enable_background_capture',false,'enable_reference_drag',false);
+    data.app_ui.deployment_marker = 'keep-nested-field';
     data.board_geometry.reference_axis_deg = 300;
     data.canonical_colors.red = [11 22 33];
     data.washer_qualification.area_min = 1234;
@@ -33,7 +35,7 @@ function testLoadsEditsAndSavesConfig(testCase)
     cleanupFile = onCleanup(@() deleteIfExists(path)); %#ok<NASGU>
     [fig, state] = cv_tuner('synthetic', path);
     cleanupFigure = onCleanup(@() closeIfValid(fig)); %#ok<NASGU>
-    axisLine = findall(fig, 'Type', 'line', 'LineStyle', '--');
+    axisLine = findall(fig, 'Tag', 'boardReference');
     verifyNumElements(testCase, axisLine, 1);
     delta = [diff(axisLine.XData), diff(axisLine.YData)];
     verifyEqual(testCase, mod(atan2d(-delta(2), delta(1)), 360), 300, 'AbsTol', 1e-10);
@@ -59,6 +61,17 @@ function testLoadsEditsAndSavesConfig(testCase)
         expectedAngle = mod(atan2d(point(2), point(1)) + 300, 360);
         verifyEqual(testCase, obj.angle, expectedAngle, 'AbsTol', 1e-10);
     end
+    reference = findall(fig,'Tag','referenceAngle');
+    reference.Value = 450;
+    reference.ValueChangedFcn(reference,[]);
+    verifyEqual(testCase,reference.Value,90);
+    verifyEmpty(testCase,axisLine.ButtonDownFcn);
+    verifyEqual(testCase,char(axisLine.PickableParts),'none');
+    for k = 1:numel(state.detected_objects)
+        obj = state.detected_objects(k);
+        point = [obj.x,obj.y]-center;
+        verifyEqual(testCase,obj.angle,mod(atan2d(point(2),point(1))+90,360),'AbsTol',1e-10);
+    end
     colors.Data{1, 2} = 300;
     callback(colors, []);
     verifyEqual(testCase, colors.Data{1, 2}, 42);
@@ -73,6 +86,8 @@ function testLoadsEditsAndSavesConfig(testCase)
     saved = jsondecode(fileread(path));
     verifyEqual(testCase, saved.canonical_colors.red(:)', [42 22 33]);
     verifyEqual(testCase, saved.extra_marker, 'preserve-me');
+    verifyEqual(testCase,saved.app_ui,data.app_ui);
+    verifyEqual(testCase,saved.board_geometry.reference_axis_deg,90);
     verifyEqual(testCase, saved.washer_qualification.area_max, 4321);
     verifyEqual(testCase, saved.washer_qualification.color_threshold, 77);
     verifyEqual(testCase, saved.cv_pipeline.iou_threshold, 0.4);
@@ -83,7 +98,7 @@ function testDefaultConfigAndAxis(testCase)
     cleanupFigure = onCleanup(@() closeIfValid(fig)); %#ok<NASGU>
     cfg = ConfigManager(ConfigManager.default_config_path());
     verifyEqual(testCase, findall(fig, 'Tag', 'areaMin').Value, cfg.washer_qualification.area_min);
-    lines = findall(fig, 'Type', 'line', 'LineStyle', '--');
+    lines = findall(fig, 'Tag', 'boardReference');
     verifyNotEmpty(testCase, lines);
     delta = [lines(1).XData(2)-lines(1).XData(1), lines(1).YData(2)-lines(1).YData(1)];
     verifyEqual(testCase, mod(atan2d(-delta(2), delta(1)), 360), cfg.board_geometry.reference_axis_deg, 'AbsTol', 1e-10);

@@ -66,6 +66,8 @@ classdef ConfigManager < handle
             'washer_radius', 40, ...
             'inner_hole_radius', 14)
 
+        app_ui = struct('enable_background_capture', true, 'enable_reference_drag', true)
+
         raw_data = struct()
     end
 
@@ -81,7 +83,8 @@ classdef ConfigManager < handle
         function apply_input(obj, config_input)
             % APPLY_INPUT Parses JSON file path, struct, or mode string.
             if isa(config_input, 'ConfigManager')
-                obj.merge_struct(struct('arm_thresholds', config_input.arm_thresholds, ...
+                obj.merge_struct(struct('app_ui', config_input.app_ui, ...
+                    'arm_thresholds', config_input.arm_thresholds, ...
                     'hardware_timing', config_input.hardware_timing));
                 obj.config_file = config_input.config_file;
                 obj.execution_mode = config_input.execution_mode;
@@ -151,6 +154,23 @@ classdef ConfigManager < handle
 
         function merge_struct(obj, data)
             % MERGE_STRUCT Applies decoded JSON struct fields over defaults.
+            ui = obj.app_ui;
+            if isfield(data, 'app_ui')
+                source_ui = data.app_ui;
+                if ~isstruct(source_ui) || ~isscalar(source_ui)
+                    error('ConfigManager:InvalidAppUI', 'app_ui must be a scalar object.');
+                end
+                for field = {'enable_background_capture', 'enable_reference_drag'}
+                    key = field{1};
+                    if isfield(source_ui, key)
+                        value = source_ui.(key);
+                        if ~islogical(value) || ~isscalar(value)
+                            error('ConfigManager:InvalidAppUI', 'app_ui.%s must be a boolean.', key);
+                        end
+                        ui.(key) = value;
+                    end
+                end
+            end
             % Validate before applying either hardware group, including on copies.
             arms = obj.arm_thresholds;
             if isfield(data, 'arm_thresholds')
@@ -298,6 +318,7 @@ classdef ConfigManager < handle
                 obj.simulation_timing.activate_magnet_ms = double(data.activate_magnet_ms);
             end
 
+            obj.app_ui = ui;
             if isfield(data, 'board_geometry') && isstruct(data.board_geometry)
                 bg = data.board_geometry;
                 if isfield(bg, 'angles'), obj.board_geometry.angles = reshape(double(bg.angles), 1, []); end

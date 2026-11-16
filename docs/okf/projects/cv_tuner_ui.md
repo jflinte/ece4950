@@ -2,7 +2,7 @@
 type: "Project"
 title: "Computer Vision Tuner UI"
 description: "Interactive calibration and diagnostic application for real-time camera inspection, background capture, threshold tuning, and washer detection analysis."
-timestamp: "2026-11-04T17:55:00Z"
+timestamp: "2026-11-16T14:10:20Z"
 tags: ["cv-tuner", "matlab-app", "ui", "calibration", "washer-sorting", "inspection"]
 ---
 
@@ -26,7 +26,7 @@ The UI uses a modular three-panel display architecture:
 +------------------------------------+------------------------------------+-------------------------------+
 |  1. LIVE STREAM (ax_live)          |  2. BACKGROUND IMAGE (ax_bg)       |  3. PROCESSED DETECTIONS      |
 |  - Continuous webcam feed          |  - Reference background frame      |     (ax_cv)                   |
-|  - Green dashed alignment axis     |  - Updated on "Capture Background" |  - Alpha-blended masks        |
+|  - Green radial reference + slot notches     |  - Updated on "Capture Background" |  - Alpha-blended masks        |
 |  - Origin alignment marker (O)     |                                    |  - Clickable centroid markers |
 |  - Real-time video timer (~20 Hz)  |                                    |  - Color-matched annotations  |
 +------------------------------------+------------------------------------+-------------------------------+
@@ -43,7 +43,7 @@ The UI uses a modular three-panel display architecture:
 ### 1. Live Video Stream (`ax_live`)
 - Connects to the overhead camera (auto-detecting `'Brio 100'`, default system webcam, or falling back to a synthetic board generator).
 - Runs an asynchronous MATLAB `timer` (`vidTimer`) updating at ~20 frames per second.
-- Overlays a horizontal reference alignment axis (`g--` line) passing through the origin `(cx, cy)`, giving operators a visual baseline to mechanically align the camera and rotating motor arm.
+- Overlays a configured radial reference (`g--`) starting at `(cx, cy)` and labeled slot notches for board alignment.
 
 ### 2. Background Frame (`ax_bg`)
 - Displays the stored baseline empty-board image from `gameState.images.image_background`.
@@ -122,3 +122,9 @@ For offline development and headless testing without physical hardware:
 - Source Implementation: `cv_tuner.m`
 - Supporting Pipeline: `image_processing.m`
 - State Container: `GameState.m`
+
+## Radial reference and slot calibration
+
+The live panel shares `BoardAlignmentOverlay` with the [operator interface](./operator_ui.md): a fixed image-center origin, green radial reference, and translucent tangential slot notches with outer slot number / relative-angle labels. There is no drag interaction in the tuner. **Ref (deg)** initializes from `board_geometry.reference_axis_deg` and normalizes numeric edits into [0,360). It updates the reference points and cached detection angles immediately, including the inspector and Move Motor selection, so no stale angle is sent after calibration.
+
+**Colors / Save → Save Config** persists the reference angle while retaining unrelated JSON fields, including app deployment controls. The operator-only `app_ui.enable_background_capture` and `app_ui.enable_reference_drag` options do not restrict the separate calibration tuner. A reference points in image direction `[cosd(ref), -sind(ref)]`, and relative slot angle `a` is drawn in direction `a-ref`, matching the [CV angle calculation](../methods/washer_object_detection.md).
