@@ -56,6 +56,16 @@ classdef ConfigManager < handle
             'rotate_board_ms', 300, ...
             'move_arm_ms', 300)
 
+        rotation_alignment = struct( ...
+            'tolerance_deg', 2, ...
+            'association_limit_deg', 20, ...
+            'max_corrections', 3, ...
+            'max_correction_deg', 10, ...
+            'learning_rate', 0.2, ...
+            'compensation_bound_deg', 10, ...
+            'positive_bias_deg', 0, ...
+            'negative_bias_deg', 0)
+
         board_geometry = struct( ...
             'angles', [0, 60, 120, 180, 240, 300], ...
             'reference_axis_deg', 120, ...
@@ -85,6 +95,7 @@ classdef ConfigManager < handle
             if isa(config_input, 'ConfigManager')
                 obj.merge_struct(struct('app_ui', config_input.app_ui, ...
                     'arm_thresholds', config_input.arm_thresholds, ...
+                    'rotation_alignment', config_input.rotation_alignment, ...
                     'hardware_timing', config_input.hardware_timing));
                 obj.config_file = config_input.config_file;
                 obj.execution_mode = config_input.execution_mode;
@@ -154,6 +165,10 @@ classdef ConfigManager < handle
 
         function merge_struct(obj, data)
             % MERGE_STRUCT Applies decoded JSON struct fields over defaults.
+            alignment = obj.rotation_alignment;
+            if isfield(data, 'rotation_alignment')
+                alignment = ConfigManager.validate_rotation_alignment(data.rotation_alignment, alignment);
+            end
             ui = obj.app_ui;
             if isfield(data, 'app_ui')
                 source_ui = data.app_ui;
@@ -223,6 +238,7 @@ classdef ConfigManager < handle
             end
             obj.arm_thresholds = arms;
             obj.hardware_timing = timing;
+            obj.rotation_alignment = alignment;
 
             if isfield(data, 'simulation')
                 obj.simulation = logical(data.simulation);
@@ -332,6 +348,64 @@ classdef ConfigManager < handle
             end
         end
 
+        function saved = persist_rotation_biases(obj)
+            % PERSIST_ROTATION_BIASES Merge learned fields into the latest live config.
+            % Call only after a complete, verified transfer. Simulation never saves.
+            saved = false;
+            if obj.simulation || strcmp(obj.config_file, 'in-memory-struct')
+                return;
+            end
+            temporary = '';
+            fid = -1;
+            try
+                alignment = ConfigManager.validate_rotation_alignment( ...
+                    obj.rotation_alignment, obj.rotation_alignment);
+                data = jsondecode(fileread(obj.config_file));
+                if ~isstruct(data) || ~isscalar(data)
+                    error('ConfigManager:InvalidFile', 'Configuration must be a scalar JSON object.');
+                end
+                if ~isfield(data, 'rotation_alignment')
+                    data.rotation_alignment = struct();
+                elseif ~isstruct(data.rotation_alignment) || ~isscalar(data.rotation_alignment)
+                    error('ConfigManager:InvalidFile', 'rotation_alignment must be a scalar JSON object.');
+                end
+                data.rotation_alignment.positive_bias_deg = alignment.positive_bias_deg;
+                data.rotation_alignment.negative_bias_deg = alignment.negative_bias_deg;
+                % Validate against current on-disk limits before replacing anything.
+                ConfigManager(struct('rotation_alignment', data.rotation_alignment));
+                [folder, ~, ~] = fileparts(obj.config_file);
+                if isempty(folder), folder = pwd; end
+                temporary = [tempname(folder), '.json'];
+                fid = fopen(temporary, 'w', 'n', 'UTF-8');
+                if fid < 0, error('ConfigManager:WriteFailed', 'Could not create temporary configuration.'); end
+                json_text = jsonencode(data, 'PrettyPrint', true);
+                count = fprintf(fid, '%s', json_text);
+                status = fclose(fid); fid = -1;
+                if count < numel(json_text) || status ~= 0
+                    error('ConfigManager:WriteFailed', 'Could not finish writing configuration.');
+                end
+                % Atomic same-filesystem replacement keeps the old file intact if
+                % the filesystem cannot perform the replacement. Do not fall back
+                % to deleting the destination before a move.
+                options = javaArray('java.nio.file.CopyOption', 2);
+                options(1) = javaMethod('valueOf', 'java.nio.file.StandardCopyOption', 'ATOMIC_MOVE');
+                options(2) = javaMethod('valueOf', 'java.nio.file.StandardCopyOption', 'REPLACE_EXISTING');
+                javaMethod('move', 'java.nio.file.Files', ...
+                    javaObject('java.io.File', temporary).toPath(), ...
+                    javaObject('java.io.File', obj.config_file).toPath(), options);
+                temporary = '';
+                obj.raw_data = data;
+                saved = true;
+            catch err
+                if fid >= 0, fclose(fid); end
+                if ~isempty(temporary) && exist(temporary, 'file') == 2
+                    delete(temporary);
+                end
+                warning('ConfigManager:RotationBiasSaveFailed', ...
+                    'Learned board rotation biases were not saved: %s', err.message);
+            end
+        end
+
         function [color_matrix, color_names] = get_color_matrix(obj)
             % GET_COLOR_MATRIX Returns Nx3 matrix of canonical RGB values and 1xN cell array of names.
             names = obj.color_order;
@@ -358,6 +432,36 @@ classdef ConfigManager < handle
     end
 
     methods (Static)
+        function alignment = validate_rotation_alignment(source, alignment)
+            % VALIDATE_ROTATION_ALIGNMENT Merge known scalar settings and check bounds.
+            if ~isstruct(source) || ~isscalar(source)
+                error('ConfigManager:InvalidRotationAlignment', 'rotation_alignment must be a scalar object.');
+            end
+            fields = fieldnames(alignment);
+            for k = 1:numel(fields)
+                name = fields{k};
+                if isfield(source, name), alignment.(name) = source.(name); end
+                value = alignment.(name);
+                if ~isnumeric(value) || ~isreal(value) || ~isscalar(value) || ~isfinite(value)
+                    error('ConfigManager:InvalidRotationAlignment', ...
+                        'rotation_alignment.%s must be a finite real scalar.', name);
+                end
+                alignment.(name) = double(value);
+            end
+            a = alignment;
+            if a.tolerance_deg <= 0 || a.association_limit_deg <= a.tolerance_deg || ...
+                    a.association_limit_deg >= 30 || a.max_corrections < 0 || ...
+                    a.max_corrections ~= fix(a.max_corrections) || ...
+                    a.max_correction_deg <= 0 || a.max_correction_deg > a.association_limit_deg || ...
+                    a.learning_rate < 0 || a.learning_rate > 1 || ...
+                    a.compensation_bound_deg < 0 || a.compensation_bound_deg > a.association_limit_deg || ...
+                    abs(a.positive_bias_deg) > a.compensation_bound_deg || ...
+                    abs(a.negative_bias_deg) > a.compensation_bound_deg
+                error('ConfigManager:InvalidRotationAlignment', ...
+                    'Rotation alignment limits, retry count, learning rate, or bias bounds are inconsistent.');
+            end
+        end
+
         function cfg = load(config_input)
             % LOAD Static factory method to load a ConfigManager instance.
             if nargin < 1 || isempty(config_input)

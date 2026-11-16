@@ -1,0 +1,196 @@
+function tests = test_board_rotation_alignment
+    tests = functiontests(localfunctions);
+end
+
+function setupOnce(t)
+    helper_path = fullfile(fileparts(mfilename('fullpath')),'tests','helpers');
+    addpath(helper_path); t.TestData.helper_path = helper_path;
+end
+
+function teardownOnce(t)
+    rmpath(t.TestData.helper_path);
+end
+
+function [ex,rig,cfg] = fixture()
+    cfg = ConfigManager(struct());
+    rig = AlignmentTestRig();
+    ex = MoveExecutor(rig,rig,[],cfg);
+end
+
+function testFractionalShortestRotation(t)
+    verifyEqual(t,MoveExecutor.shortest_rotation(359.25),-.75,'AbsTol',1e-12);
+end
+
+function testCorrectsBothDirectionsBeforeDescent(t)
+    [ex,rig,cfg] = fixture();
+    rig.positive_error_deg = 4; rig.negative_error_deg = -4;
+    before = rig.colors;
+    theta = ex.perform_single_transfer(2,1,'red',0,[],before);
+    verifyEqual(t,theta,0,'AbsTol',1e-9);
+    verifyEqual(t,rig.colors{1},'red');
+    verifyEqual(t,rig.rotations,[-60,4,60,-4],'AbsTol',1e-9);
+    downs = find(strcmp(rig.event_log,'arm:down'));
+    verifyEqual(t,numel(downs),2);
+    for idx = downs, verifyEqual(t,rig.event_log{idx-1},'measure:valid'); end
+    verifyEqual(t,cfg.rotation_alignment.positive_bias_deg,-.8,'AbsTol',1e-9);
+    verifyEqual(t,cfg.rotation_alignment.negative_bias_deg,.8,'AbsTol',1e-9);
+end
+
+function testZeroNominalMoveStillMeasures(t)
+    [ex,rig,~] = fixture();
+    rig.colors = {'red','empty','blue','green','yellow','black'};
+    rig.offset_deg = 1.25;
+    ex.perform_single_transfer(1,2,'red',0,[],rig.colors);
+    first_down = find(strcmp(rig.event_log,'arm:down'),1);
+    verifyEqual(t,rig.event_log{first_down-1},'measure:valid');
+    verifyFalse(t,any(strcmp(rig.event_log(1:first_down),'rotate')));
+end
+
+function testRetryExhaustionNeverLowers(t)
+    [ex,rig,~] = fixture();
+    rig.colors = {'red','empty','blue','green','yellow','black'};
+    rig.offset_deg = 7; rig.stuck = true;
+    verifyError(t,@() ex.perform_single_transfer(1,2,'red',0,[],rig.colors), ...
+        'MoveExecutor:AlignmentFailed');
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+    verifyEqual(t,numel(rig.rotations),3);
+end
+
+function testDropFailureRetainsMagnetAndDiscardsLearning(t)
+    [ex,rig,cfg] = fixture(); rig.negative_error_deg = -4;
+    rig.invalid_when_held = true;
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],rig.colors), ...
+        'MoveExecutor:AlignmentUnobservable');
+    verifyEqual(t,nnz(strcmp(rig.event_log,'arm:down')),1);
+    verifyTrue(t,rig.is_magnet_on); verifyEqual(t,rig.held_washer,'red');
+    verifyEqual(t,cfg.rotation_alignment.negative_bias_deg,0);
+end
+
+function testMissingSourceNeverLowers(t)
+    [ex,rig,~] = fixture(); expected = rig.colors;
+    rig.colors{2} = 'empty';
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],expected), ...
+        'MoveExecutor:AlignmentUnobservable');
+    verifyEmpty(t,rig.rotations); verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+end
+
+function testCameraAndMotorFailuresNeverLower(t)
+    [ex,rig,~] = fixture(); rig.fail_capture = true;
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],rig.colors),'AlignmentTest:Camera');
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+    rig.fail_capture = false; rig.fail_rotation = true;
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],rig.colors),'AlignmentTest:Motor');
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+end
+
+function testFailedPostconditionDiscardsLearning(t)
+    [ex,rig,cfg] = fixture(); rig.positive_error_deg = 4;
+    rig.fail_drop_verification = true;
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],rig.colors), ...
+        'VisionSystem:VerificationFailed');
+    verifyEqual(t,cfg.rotation_alignment.positive_bias_deg,0);
+end
+
+function testInitialAndCameraOffsetNotLearnedAsMotorError(t)
+    [ex,rig,cfg] = fixture();
+    rig.offset_deg = 1; rig.camera_offset_deg = .25;
+    ex.perform_single_transfer(2,1,'red',0,[],rig.colors);
+    verifyEqual(t,cfg.rotation_alignment.positive_bias_deg,0,'AbsTol',1e-9);
+    verifyEqual(t,cfg.rotation_alignment.negative_bias_deg,0,'AbsTol',1e-9);
+end
+
+function testRepeatedDirectionalBiasNeedsFewerCorrections(t)
+    [ex,rig,cfg] = fixture(); cfg.rotation_alignment.learning_rate = .5;
+    rig.positive_error_deg = 4; rig.negative_error_deg = -4;
+    for run = 1:6
+        rig.colors = {'empty','red','blue','green','yellow','black'};
+        rig.offset_deg = 0; rig.rotations = [];
+        ex.perform_single_transfer(2,1,'red',0,[],rig.colors);
+        corrections(run) = nnz(abs(rig.rotations)<=10); %#ok<AGROW>
+    end
+    verifyLessThan(t,corrections(end),corrections(1));
+end
+
+function testFinalPoseCheckedAndDesiredColorsAsserted(t)
+    [ex,rig,~] = fixture();
+    res = struct('steps',[],'reference_washer','red');
+    rig.offset_deg = 5;
+    report = ex.execute_solution(res,rig.colors,rig.colors);
+    verifyEqual(t,report.final_slot_colors,rig.colors);
+    verifyEqual(t,report.alignment_corrections,1);
+    verifyEqual(t,report.verifications_passed,0);
+    bad = rig.colors; bad([2 3]) = bad([3 2]);
+    verifyError(t,@() ex.execute_solution(res,rig.colors,bad),'MoveExecutor:FinalStateMismatch');
+end
+
+function testRealSyntheticSolveFromTemplate(t)
+    cfg = ConfigManager(struct('simulation',true,'board_geometry',struct('reference_axis_deg',120), ...
+        'simulation_timing',struct('rotate_board_ms',0,'move_arm_ms',0,'activate_magnet_ms',0)));
+    gs = GameState(cfg); bc = BoardController(gs,cfg); vs = VisionSystem(gs,cfg);
+    template = fullfile('configs','washer_algorithm','config_template.json');
+    data = jsondecode(fileread(template));
+    initial = reshape(struct2cell(data.initial_position),1,[]);
+    desired = reshape(struct2cell(data.final_position),1,[]);
+    bc.set_board_colors(initial);
+    solution = washer_algorithm(template,'LOW');
+    ex = MoveExecutor(bc,vs,gs,cfg);
+    report = ex.execute_solution(solution,initial,desired);
+    verifyEqual(t,report.final_slot_colors,desired);
+    verifyGreaterThan(t,report.transfers_executed,0);
+    verifyEqual(t,report.verifications_passed,2*report.transfers_executed);
+    verifyGreaterThanOrEqual(t,report.alignment_checks,2*report.transfers_executed+1);
+end
+
+function testIndividualLandmarkToleranceGatesDescent(t)
+    [ex,rig,~] = fixture();
+    rig.colors = {'red','empty','blue','green','yellow','black'};
+    rig.offset_deg = 1.5; rig.landmark_deviation_deg = 1.5;
+    ex.perform_single_transfer(1,2,'red',0,[],rig.colors);
+    first_down = find(strcmp(rig.event_log,'arm:down'),1);
+    verifyTrue(t,any(strcmp(rig.event_log(1:first_down),'rotate')));
+    verifyEqual(t,rig.rotations(1),-1.5,'AbsTol',1e-9);
+end
+
+function testCorrectionIsClippedAndReverified(t)
+    [ex,rig,~] = fixture();
+    rig.colors = {'red','empty','blue','green','yellow','black'};
+    rig.offset_deg = 17;
+    ex.perform_single_transfer(1,2,'red',0,[],rig.colors);
+    verifyEqual(t,rig.rotations(1:2),[-10,-7],'AbsTol',1e-9);
+    first_down = find(strcmp(rig.event_log,'arm:down'),1);
+    verifyEqual(t,nnz(strcmp(rig.event_log(1:first_down),'measure:valid')),3);
+end
+
+function testCorrectionFailureDiscardsStagedLearning(t)
+    [ex,rig,cfg] = fixture(); rig.negative_error_deg = -4;
+    rig.fail_rotation_number = 2;
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],rig.colors),'AlignmentTest:Motor');
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+    verifyEqual(t,cfg.rotation_alignment.negative_bias_deg,0);
+    rig.fail_rotation_number = Inf; rig.offset_deg = 0;
+    rig.rotations = []; rig.captures = 0; rig.fail_capture_number = 3;
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],rig.colors),'AlignmentTest:Camera');
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+    verifyEqual(t,cfg.rotation_alignment.negative_bias_deg,0);
+end
+
+function testSyntheticOverrideCannotLearnOrPersistHardwareCalibration(t)
+    path = [tempname,'.json'];
+    data = struct('simulation',false, ...
+        'rotation_alignment',struct('positive_bias_deg',1,'negative_bias_deg',-1), ...
+        'simulation_timing',struct('rotate_board_ms',0,'move_arm_ms',0,'activate_magnet_ms',0));
+    fid = fopen(path,'w'); assert(fid >= 0);
+    fwrite(fid,jsonencode(data),'char'); fclose(fid);
+    cleanup = onCleanup(@() delete(path));
+    original_json = fileread(path);
+    cfg = ConfigManager(path); original_alignment = cfg.rotation_alignment;
+    gs = GameState(cfg);
+    bc = BoardController(gs,cfg,'synthetic'); vs = VisionSystem(gs,cfg);
+    verifyTrue(t,bc.is_simulation); verifyFalse(t,cfg.simulation);
+    initial = {'empty','red','blue','green','yellow','black'};
+    bc.set_board_colors(initial);
+    ex = MoveExecutor(bc,vs,gs,cfg);
+    ex.perform_single_transfer(2,1,'red',0,bc.background_frame,initial);
+    verifyEqual(t,cfg.rotation_alignment,original_alignment);
+    verifyEqual(t,fileread(path),original_json);
+end

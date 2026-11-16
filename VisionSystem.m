@@ -168,6 +168,13 @@ classdef VisionSystem < handle
             end
         end
 
+        function measurement = measure_alignment(obj, frame, bg_frame, expected_colors, nominal_offset_deg)
+            % MEASURE_ALIGNMENT Uses raw angles, never snapped occupancy, for pose.
+            [~, washers, ~, ~] = obj.read_board(frame, bg_frame, true);
+            measurement = VisionSystem.estimate_alignment(washers, expected_colors, ...
+                nominal_offset_deg, obj.config.rotation_alignment);
+        end
+
         function [is_verified, detected_at_zero, slot_colors, valid_washers] = verify_slot_at_zero(obj, frame, bg_frame, expected_color, context_label)
             % VERIFY_SLOT_AT_ZERO Re-reads the board with CV and verifies that the
             % slot at 0° (slot 1) matches expected_color ('empty' after pickup, or
@@ -192,6 +199,72 @@ classdef VisionSystem < handle
                 fprintf('[CV VERIFICATION] %s verified at 0°: slot reads "%s" as expected.\n', ...
                     context_label, detected_at_zero);
             end
+        end
+    end
+
+    methods (Static)
+        function measurement = estimate_alignment(washers, expected_colors, nominal_offset_deg, settings)
+            % ESTIMATE_ALIGNMENT Conservative one-to-one visible board matching.
+            % expected_colors is indexed by physical slot. Positive residual
+            % means the board is clockwise beyond its nominal orientation.
+            measurement = struct('valid',false,'residual_deg',NaN,'max_abs_residual_deg',Inf, ...
+                'matched_count',0,'reason','','valid_washers',washers);
+            if ~iscell(expected_colors) || numel(expected_colors) ~= 6 || ...
+                    ~isnumeric(nominal_offset_deg) || ~isreal(nominal_offset_deg) || ...
+                    ~isscalar(nominal_offset_deg) || ~isfinite(nominal_offset_deg)
+                measurement.reason = 'Invalid expected layout or nominal orientation.';
+                return;
+            end
+            expected_colors = reshape(expected_colors,1,[]);
+            occupied = find(~strcmp(expected_colors,'empty'));
+            if isempty(occupied)
+                measurement.reason = 'No visible landmarks remain.';
+                return;
+            end
+            if numel(washers) ~= numel(occupied)
+                measurement.reason = 'Missing or unexpected visible washer.';
+                return;
+            end
+            residuals = zeros(1,numel(occupied));
+            used = false(1,numel(washers));
+            expected_angles = (occupied-1)*60 + nominal_offset_deg;
+            for k = 1:numel(occupied)
+                candidates = [];
+                for j = 1:numel(washers)
+                    if ~isfield(washers,'angle') || ~isfield(washers,'color_name') || ...
+                            ~isnumeric(washers(j).angle) || ~isreal(washers(j).angle) || ...
+                            ~isscalar(washers(j).angle) || ~isfinite(washers(j).angle)
+                        measurement.reason = 'Invalid washer angle.';
+                        return;
+                    end
+                    delta = mod(washers(j).angle - expected_angles(k) + 180,360)-180;
+                    if strcmp(washers(j).color_name,expected_colors{occupied(k)}) && ...
+                            abs(delta) <= settings.association_limit_deg
+                        candidates(end+1) = j; %#ok<AGROW>
+                    end
+                end
+                if numel(candidates) ~= 1 || used(candidates(1))
+                    measurement.reason = 'Missing or ambiguous washer association.';
+                    return;
+                end
+                j = candidates(1); used(j) = true;
+                residuals(k) = mod(washers(j).angle-expected_angles(k)+180,360)-180;
+            end
+            if ~all(used)
+                measurement.reason = 'Unexpected visible washer.';
+                return;
+            end
+            residual = atan2d(mean(sind(residuals)),mean(cosd(residuals)));
+            deviations = mod(residuals-residual+180,360)-180;
+            if any(abs(deviations) > settings.tolerance_deg)
+                measurement.reason = 'Visible washers disagree on board orientation.';
+                return;
+            end
+            measurement.valid = true;
+            measurement.residual_deg = residual;
+            measurement.max_abs_residual_deg = max(abs(residuals));
+            measurement.matched_count = numel(residuals);
+            measurement.reason = 'Board orientation measured.';
         end
     end
 end

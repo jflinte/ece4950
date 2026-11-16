@@ -169,3 +169,7 @@ We tested custom nomenclature and non-standard colors:
 - Operator Interface: [Washer Sorting Operator Interface](../projects/operator_ui.md)
 - Vision Tuner: [Computer Vision Tuner UI](../projects/cv_tuner_ui.md)
 - Detection Pipeline: [Washer Object Detection Pipeline](./washer_object_detection.md)
+
+## Closed-loop physical execution
+
+The solver still plans discrete physical-slot transfers. `MoveExecutor` separately tracks nominal board orientation and [measured visual pose](./washer_object_detection.md), verifying alignment before each pickup/drop and retaining post-action occupancy checks. It applies bounded micro-adjustments without changing solver slot identities, learns direction-specific nominal rotation compensation only after successful transfers, and verifies final orientation and desired colors. Unobservable or ambiguous board pose stops execution. See [actuator control](../hardware/actuator_control.md) for tuning and hardware acceptance limits.

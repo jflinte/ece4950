@@ -19,6 +19,8 @@ classdef MoveExecutor < handle
         game_state = []
         config = []
         frame_update_callback = []
+        alignment_checks = 0
+        alignment_corrections = 0
     end
 
     methods
@@ -41,6 +43,8 @@ classdef MoveExecutor < handle
             % via 0° rotations and verifies every pickup and drop with VisionSystem.
             angles = [0, 60, 120, 180, 240, 300];
             N = 6;
+            obj.alignment_checks = 0;
+            obj.alignment_corrections = 0;
 
             % Track physical turntable slots S_1..S_6
             % At start of execution, S_k is at world angle angles(k) = (k-1)*60°
@@ -73,7 +77,7 @@ classdef MoveExecutor < handle
                 if strcmp(occupant, 'empty')
                     % Direct single-washer transfer: init_pos -> target_pos
                     theta_offset = obj.perform_single_transfer( ...
-                        init_pos, target_pos, cb.washer, theta_offset, bg_frame);
+                        init_pos, target_pos, cb.washer, theta_offset, bg_frame, phys_board);
                     phys_board{init_pos} = 'empty';
                     phys_board{target_pos} = cb.washer;
                     transfers_executed = transfers_executed + 1;
@@ -86,7 +90,7 @@ classdef MoveExecutor < handle
                     empty_pos = empty_slots(best_e_idx);
 
                     theta_offset = obj.perform_single_transfer( ...
-                        target_pos, empty_pos, occupant, theta_offset, bg_frame);
+                        target_pos, empty_pos, occupant, theta_offset, bg_frame, phys_board);
                     phys_board{empty_pos} = occupant;
                     phys_board{target_pos} = 'empty';
                     transfers_executed = transfers_executed + 1;
@@ -94,7 +98,7 @@ classdef MoveExecutor < handle
 
                     % 2. Move chosen washer from init_pos to target_pos
                     theta_offset = obj.perform_single_transfer( ...
-                        init_pos, target_pos, cb.washer, theta_offset, bg_frame);
+                        init_pos, target_pos, cb.washer, theta_offset, bg_frame, phys_board);
                     phys_board{init_pos} = 'empty';
                     phys_board{target_pos} = cb.washer;
                     transfers_executed = transfers_executed + 1;
@@ -112,41 +116,56 @@ classdef MoveExecutor < handle
                 current_world_ang = mod((ref_phys_slot - 1) * 60 + theta_offset, 360);
                 desired_world_ang = (ref_desired_slot - 1) * 60;
                 align_rot = MoveExecutor.shortest_rotation(desired_world_ang - current_world_ang);
-                if align_rot ~= 0
-                    fprintf('[MOVE EXECUTOR] Final alignment rotation: rotating board by %d° to match target angles.\n', align_rot);
-                    obj.board_controller.rotate_board(align_rot);
-                    theta_offset = mod(theta_offset + align_rot, 360);
-                    obj.notify_frame_update();
-                end
+                [theta_offset, ~] = obj.rotate_and_align( ...
+                    phys_board, theta_offset, align_rot, bg_frame, obj.config.rotation_alignment);
+            else
+                error('MoveExecutor:FinalStateMismatch', 'Reference washer is missing from the final layout.');
             end
 
             % Final CV board read to confirm completed state
-            final_frame = obj.board_controller.get_frame();
+            final_frame = obj.board_controller.get_frame(true);
             [final_slot_colors, final_valid_washers, ~, ~] = obj.vision_system.read_board(final_frame, bg_frame, true);
             obj.notify_frame_update(final_frame, final_valid_washers);
+            if ~isequal(reshape(final_slot_colors,1,[]), final_def_board)
+                error('MoveExecutor:FinalStateMismatch', 'Final CV board does not match the requested layout.');
+            end
 
             exec_report = struct( ...
                 'transfers_executed', transfers_executed, ...
                 'verifications_passed', verifications_passed, ...
                 'final_slot_colors', {final_slot_colors}, ...
                 'final_valid_washers', final_valid_washers, ...
-                'net_rotation_deg', theta_offset);
+                'net_rotation_deg', theta_offset, ...
+                'alignment_checks', obj.alignment_checks, ...
+                'alignment_corrections', obj.alignment_corrections);
         end
 
-        function theta_offset = perform_single_transfer(obj, src_slot, dst_slot, washer_color, theta_offset, bg_frame)
+        function theta_offset = perform_single_transfer(obj, src_slot, dst_slot, washer_color, theta_offset, bg_frame, phys_board)
             % PERFORM_SINGLE_TRANSFER Rotates src_slot to 0°, picks up washer_color,
             % verifies 0° is 'empty', rotates dst_slot to 0°, drops washer_color,
             % and verifies 0° reads washer_color.
 
-            % 1. Rotate source slot to 0°
+            if nargin < 7 || isempty(phys_board)
+                % Compatibility for direct callers: recover physical slot identity
+                % from a fresh world-indexed board read at this nominal orientation.
+                frame = obj.board_controller.get_frame(true);
+                slots = obj.vision_system.read_board(frame,bg_frame,true);
+                phys_board = circshift(reshape(slots,1,[]),-round(theta_offset/60));
+            end
+            if ~strcmp(phys_board{src_slot},washer_color) || ...
+                    ~strcmp(phys_board{dst_slot},'empty') || src_slot == dst_slot
+                error('MoveExecutor:InvalidTransfer', 'Transfer requires the expected source washer and an empty destination.');
+            end
+            % Candidate compensation stays local until all transfer postconditions pass.
+            candidate = obj.config.rotation_alignment;
+
+            % 1. Rotate source slot to 0° and visually align before descent.
             src_world_ang = mod((src_slot - 1) * 60 + theta_offset, 360);
             rot_to_pickup = MoveExecutor.shortest_rotation(-src_world_ang);
             fprintf('\n[MOVE EXECUTOR] Picking up "%s" (currently at %d°): rotating by %d° to 0°...\n', ...
                 washer_color, src_world_ang, rot_to_pickup);
-            if rot_to_pickup ~= 0
-                obj.board_controller.rotate_board(rot_to_pickup);
-                theta_offset = mod(theta_offset + rot_to_pickup, 360);
-            end
+            [theta_offset, candidate] = obj.rotate_and_align( ...
+                phys_board, theta_offset, rot_to_pickup, bg_frame, candidate);
 
             % 2. Pick up washer at 0°
             obj.board_controller.move_arm('down');
@@ -154,20 +173,19 @@ classdef MoveExecutor < handle
             obj.board_controller.move_arm('up');
 
             % 3. Verify 0° slot now reads 'empty'
-            frame_after_pickup = obj.board_controller.get_frame();
+            frame_after_pickup = obj.board_controller.get_frame(true);
             [~, ~, ~, valid_w_pickup] = obj.vision_system.verify_slot_at_zero( ...
                 frame_after_pickup, bg_frame, 'empty', sprintf('Pickup of "%s"', washer_color));
             obj.notify_frame_update(frame_after_pickup, valid_w_pickup);
+            phys_board{src_slot} = 'empty';
 
             % 4. Rotate destination slot to 0°
             dst_world_ang = mod((dst_slot - 1) * 60 + theta_offset, 360);
             rot_to_drop = MoveExecutor.shortest_rotation(-dst_world_ang);
             fprintf('[MOVE EXECUTOR] Dropping "%s" into target slot (currently at %d°): rotating by %d° to 0°...\n', ...
                 washer_color, dst_world_ang, rot_to_drop);
-            if rot_to_drop ~= 0
-                obj.board_controller.rotate_board(rot_to_drop);
-                theta_offset = mod(theta_offset + rot_to_drop, 360);
-            end
+            [theta_offset, candidate] = obj.rotate_and_align( ...
+                phys_board, theta_offset, rot_to_drop, bg_frame, candidate);
 
             % 5. Drop washer at 0°
             obj.board_controller.move_arm('down');
@@ -175,10 +193,73 @@ classdef MoveExecutor < handle
             obj.board_controller.move_arm('up');
 
             % 6. Verify 0° slot now reads washer_color
-            frame_after_drop = obj.board_controller.get_frame();
+            frame_after_drop = obj.board_controller.get_frame(true);
             [~, ~, ~, valid_w_drop] = obj.vision_system.verify_slot_at_zero( ...
                 frame_after_drop, bg_frame, washer_color, sprintf('Drop-off of "%s"', washer_color));
             obj.notify_frame_update(frame_after_drop, valid_w_drop);
+            % A controller can explicitly simulate while sharing a live config.
+            % Its synthetic observations must not alter that hardware calibration,
+            % even in memory. Normal simulation configs may still learn in memory.
+            actual_simulation = obj.board_controller.is_simulation;
+            if ~actual_simulation || obj.config.simulation
+                alignment = obj.config.rotation_alignment;
+                alignment.positive_bias_deg = candidate.positive_bias_deg;
+                alignment.negative_bias_deg = candidate.negative_bias_deg;
+                obj.config.rotation_alignment = alignment;
+                if ~actual_simulation
+                    obj.config.persist_rotation_biases();
+                end
+            end
+        end
+
+        function [theta_offset, candidate] = rotate_and_align(obj, phys_board, theta_offset, rotation, bg_frame, candidate)
+            % ROTATE_AND_ALIGN Keeps nominal slot orientation separate from
+            % command compensation and measured physical residual. Invalid
+            % measurements never authorize either corrective motion or descent.
+            before = obj.capture_alignment(phys_board, theta_offset, bg_frame);
+            measurement = before;
+            if rotation ~= 0
+                key = 'positive_bias_deg';
+                if rotation < 0, key = 'negative_bias_deg'; end
+                command = rotation + candidate.(key);
+                obj.board_controller.rotate_board(command);
+                theta_offset = mod(theta_offset + rotation,360);
+                measurement = obj.capture_alignment(phys_board, theta_offset, bg_frame);
+                move_error = MoveExecutor.shortest_rotation( ...
+                    measurement.residual_deg - before.residual_deg);
+                learned = candidate.(key) - candidate.learning_rate * move_error;
+                limit = candidate.compensation_bound_deg;
+                candidate.(key) = max(-limit,min(limit,learned));
+            end
+            for attempt = 0:candidate.max_corrections
+                if measurement.max_abs_residual_deg <= candidate.tolerance_deg
+                    fprintf('[CV ALIGNMENT] Verified residual %.3f degrees (%d corrections).\n', ...
+                        measurement.residual_deg,attempt);
+                    return;
+                end
+                if attempt == candidate.max_corrections, break; end
+                correction = max(-candidate.max_correction_deg, ...
+                    min(candidate.max_correction_deg,-measurement.residual_deg));
+                obj.board_controller.rotate_board(correction);
+                obj.alignment_corrections = obj.alignment_corrections + 1;
+                measurement = obj.capture_alignment(phys_board, theta_offset, bg_frame);
+            end
+            error('MoveExecutor:AlignmentFailed', ...
+                'Board remains outside %.3f degree tolerance after %d corrections.', ...
+                candidate.tolerance_deg,candidate.max_corrections);
+        end
+
+        function measurement = capture_alignment(obj, phys_board, theta_offset, bg_frame)
+            % Strict capture prevents a hardware camera failure from being
+            % mistaken for a successful synthetic measurement.
+            frame = obj.board_controller.get_frame(true);
+            measurement = obj.vision_system.measure_alignment( ...
+                frame,bg_frame,phys_board,theta_offset);
+            obj.alignment_checks = obj.alignment_checks + 1;
+            if ~measurement.valid
+                error('MoveExecutor:AlignmentUnobservable', ...
+                    'Cannot verify board alignment: %s',measurement.reason);
+            end
         end
 
         function notify_frame_update(obj, frame, valid_washers)
@@ -204,8 +285,8 @@ classdef MoveExecutor < handle
         end
 
         function deg = shortest_rotation(raw_deg)
-            % SHORTEST_ROTATION Normalizes an angle to [-180, 180] degrees in 60° increments.
-            deg = mod(round(double(raw_deg)), 360);
+            % SHORTEST_ROTATION Preserves fractional angular measurements.
+            deg = mod(double(raw_deg), 360);
             if deg > 180
                 deg = deg - 360;
             end

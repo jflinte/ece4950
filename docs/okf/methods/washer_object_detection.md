@@ -135,3 +135,11 @@ objects = image_processing.deduplicate_objects(objects, iou_threshold);
 - Project: [Computer Vision Tuner UI](../projects/cv_tuner_ui.md) — Interactive UI tool for live stream tuning and visual inspection of detection masks.
 - Implementation: `image_processing.m`
 - Unit Tests: `test_image_processing.m`
+
+## Closed-loop pose verification
+
+The [transfer executor](./washer_rearrangement_algorithm.md) uses raw qualified washer angles to measure a common signed residual from the expected physical-slot layout. Expected slot k has angle `(k-1)*60 + nominal_offset_deg`; each residual is wrapped observed minus expected angle. Matching requires consistent, unambiguous color/angle associations within a window smaller than half a slot. Missing expected washers or extra qualified objects invalidate the pose. Pickup requires the source washer to be present; empty drop-off positions are inferred from the other visible washers, never from absence alone.
+
+A valid residual within the configured angular tolerance permits arm descent. A valid larger residual permits a bounded correction followed by a fresh frame; invalid measurements stop the sequence. Post-pickup/post-drop occupancy verification remains separate. A single uniquely associated visible washer can establish pose, but zero cannot. The simulator renders image-clockwise angle as slot angle minus reference-axis angle plus fractional rotation, so positive rotation increases detected angle at any calibrated reference axis.
+
+These are software acceptance rules, not measured detection accuracy. Bench calibration must establish lighting, thresholds, reference axis, and angular repeatability; see [actuator calibration](../hardware/actuator_control.md).

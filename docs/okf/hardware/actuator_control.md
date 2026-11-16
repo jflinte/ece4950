@@ -38,3 +38,13 @@ Board and arm calls block for their configured interval after writing, including
 Automated command tests use injected backends and timing functions and must not energize physical hardware. Model verification checks the servo startup value, pin 11 wiring, and model compilation where supported. Simulation regressions exercise washer pickup/drop sequencing.
 
 Bench verification remains necessary: confirm external-mode connectivity, board direction and angle accuracy, the up/down mechanical endpoints, and pin 11 HIGH/LOW behavior. Calibrate board and arm delays over the required travel range before normal use. The 300 ms defaults are provisional software defaults, not measured settling results.
+
+## Adaptive rotation alignment
+
+`MoveExecutor` adds visual feedback after the existing settling interval and before each arm descent. The [vision pipeline](../methods/washer_object_detection.md) estimates signed board-pose error from visible washers. Corrections oppose the measured residual, are individually bounded, and stop after the configured retry limit. Missing or conflicting evidence aborts instead of lowering the arm. Failed drop alignment preserves the held washer and raised arm; recovery requires inspection.
+
+Application JSON `rotation_alignment` defaults are provisional: tolerance 2 degrees, association limit 20 degrees, at most 3 corrections of at most 10 degrees, learning rate 0.2, and compensation bound 10 degrees. Direction-specific positive/negative biases begin at zero. Nominal slot orientation, measured residual, and unwrapped actuator targets remain distinct. Learning subtracts the pre-move residual from the first post-move residual, preventing initial board offset from being learned as motor error. Corrective commands do not train the nominal bias.
+
+Only a transfer passing its post-drop check commits learned values. Hardware saves re-read the latest JSON and replace only the two learned biases; simulation/in-memory configurations do not automatically persist them. Reset both biases to zero after mechanical or reference calibration changes. Persistence failures warn and preserve the previous file.
+
+Bench verification must confirm motor/CV sign, settling, correction convergence, actual pickup/drop tolerance, repeated-move improvement in both directions, and calibration reload. Automated simulation results do not establish physical accuracy. No Simulink signal contract changes are required.
