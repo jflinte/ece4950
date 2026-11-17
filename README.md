@@ -168,7 +168,7 @@ The external functions `rotate_board`, `activate_magnet`, and `move_arm` delegat
 
 Build and deploy the updated `SpringMotorModel_1_.slx` to the Arduino Mega 2560, then run and connect it in external mode before starting live control. Camera availability alone does not establish an actuator connection. Host parameter edits to a stopped or disconnected model do not command hardware; live commands reject those states.
 
-The model requires the Arduino Simulink support package and the custom `Encoder_arduino` System object on the MATLAB path. That custom class is not included in this checkout; obtain the existing encoder implementation before compiling or deploying. Loading the model also runs its existing `PreLoadFcn` (`app`), which opens the default simulation UI.
+The model requires the Arduino Simulink support package and the custom `Encoder_arduino` System object on the MATLAB path. That custom class is not included in this checkout; obtain the existing encoder implementation before compiling or deploying. Loading the saved model does not launch the app or initialize a camera or controller; its live `PreLoadFcn` has been removed. Load, build, deploy, run, and connect the model first, then explicitly launch `app('configs/app/config_main.json')` for live operation. Run `test_hardware_model_loading` for the controlled cold-load regression; it never builds, connects, or commands hardware.
 
 | Command | Model target | Meaning |
 | --- | --- | --- |
