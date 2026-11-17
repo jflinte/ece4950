@@ -40,3 +40,9 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-17T18:38:38Z: Documented sticky solve cancellation on operator window closure, issued-command completion, retained arm/magnet state, and manual recovery (#24).
 
 - 2026-11-17T18:39:00Z: Document duplicate-color placement invariants and full-layout executor final rotation (#25)
+
+- 2026-11-17T21:53:43Z: Documented fail-closed CV tuner motor authorization and explicit existing live controller contract (#23).
+
+- 2026-11-17T21:57:25Z: Clarified tuner motion consumes detections while retaining successful real background; failures require recapture (#23).
+
+- 2026-11-17T22:05:32Z: Recorded tuner acquisition epochs, fixed-resolution provenance, and shared-controller observation invalidation (#23).

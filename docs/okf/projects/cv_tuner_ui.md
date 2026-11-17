@@ -94,7 +94,7 @@ Color swatches provide visual confirmation comparing the sensor's raw mean RGB c
    - Adjust `Area Min` and `Area Max` to eliminate stray dust or board edge artifacts.
    - Adjust `IoU Threshold` to suppress any duplicate overlapping candidate boxes.
 5. **Motor Verification (Optional):**
-   - Click **"Move Motor"** to transmit the calculated target angle to the Simulink motor model (`SpringMotorModel_1_.slx`) when connected.
+   - Supply an existing live controller as the optional third argument, then capture a real background and run a fresh real **Read Image**. **Move Motor** accepts only qualified finite-angle selections; synthetic/fallback observations never authorize motion.
 
 ---
 
@@ -125,6 +125,14 @@ For offline development and headless testing without physical hardware:
 
 ## Radial reference and slot calibration
 
-The live panel shares `BoardAlignmentOverlay` with the [operator interface](./operator_ui.md): a fixed image-center origin, green radial reference, and translucent tangential slot notches with outer slot number / relative-angle labels. There is no drag interaction in the tuner. **Ref (deg)** initializes from `board_geometry.reference_axis_deg` and normalizes numeric edits into [0,360). It updates the reference points and cached detection angles immediately, including the inspector and Move Motor selection, so no stale angle is sent after calibration.
+The live panel shares `BoardAlignmentOverlay` with the [operator interface](./operator_ui.md): a fixed image-center origin, green radial reference, and translucent tangential slot notches with outer slot number / relative-angle labels. There is no drag interaction in the tuner. **Ref (deg)** initializes from `board_geometry.reference_axis_deg` and normalizes numeric edits into [0,360). It updates the reference points and cached detection angles immediately, including the inspector. Motor authorization is invalidated until a fresh real Read Image after calibration.
 
 **Colors / Save → Save Config** persists the reference angle while retaining unrelated JSON fields, including app deployment controls. The operator-only `app_ui.enable_background_capture` and `app_ui.enable_reference_drag` options do not restrict the separate calibration tuner. A reference points in image direction `[cosd(ref), -sind(ref)]`, and relative slot angle `a` is drawn in direction `a-ref`, matching the [CV angle calculation](../methods/washer_object_detection.md).
+
+## Motor authorization and observation provenance
+
+`cv_tuner(cam_input, config_path, board_controller)` accepts an explicit existing live [BoardController](../hardware/actuator_control.md). Initialization never constructs a controller or chooses the active singleton, and existing two-argument use remains an inspection/calibration workflow. Read and background acquisitions carry independent real-versus-fallback provenance. A valid real background and fresh successful real detection are required; a timer frame cannot authorize cached detections. Acquisition/detection failures, background replacement, calibration edits, and motor attempts invalidate authorization. The disabled button and its callback apply the same checks, including selection bounds, current qualification, and a finite scalar angle. The status explains why motor action is unavailable.
+
+Accepted alignment delegates `rotate_board(-angle)` to the supplied controller, preserving relative correction sign, fractional unwrapped absolute targets, readiness checks before and after the configured settling wait, and issued-write failure bookkeeping. A failed settling check is reported as failure. These are software safeguards verified with injected transports and mock camera objects; they are not a physical calibration measurement.
+
+Camera resolution must match the startup image; restart the tuner after changing it so center/reference geometry is recalibrated. Read and background capture are unavailable while the tuner command settles. Commands issued by the explicit controller's owning app invalidate an earlier tuner detection; run Read Image again. Successful motion keeps the real empty-board reference while consuming the detection.
