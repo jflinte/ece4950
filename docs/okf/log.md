@@ -34,3 +34,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-16T17:18:29Z: Document closed-loop board alignment and adaptive rotation tuning
 
 - 2026-11-17T13:44:47Z: Document initial board pose acquisition and reference/Simulink verification
+
+- 2026-11-17T18:38:38Z: Documented sticky solve cancellation on operator window closure, issued-command completion, retained arm/magnet state, and manual recovery (#24).
