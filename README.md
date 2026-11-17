@@ -30,6 +30,14 @@ Gamestate:
 - Final positions (colored washer and its given position)
 
 ## Algorithm
+
+Equal-color washers are interchangeable. The planner preserves correct nonempty
+placements and considers only mismatched targets of the selected color. Initial
+and desired color counts must match; an unsolved board needs an empty buffer.
+Every macro adds a correct placement, bounded by the initially misplaced washer
+count. Final turntable orientation matches the complete desired color layout,
+including configurations with repeated reference colors.
+
 - tenants
     - Once a washer is in its final position, it should not be moved and need not be considered in calculating cost
 - cost

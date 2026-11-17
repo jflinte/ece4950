@@ -306,3 +306,36 @@ function testSyntheticOverrideCannotLearnOrPersistHardwareCalibration(t)
     verifyEqual(t,cfg.rotation_alignment,original_alignment);
     verifyEqual(t,fileread(path),original_json);
 end
+
+function testDuplicateReferenceFinalWorldLayout(t)
+    % Already aligned physical target has a lower-index duplicate reference.
+    % Final orientation must use the complete requested layout.
+    cases = {{'red','red','blue','empty','empty','empty'}, ...
+             {'empty','empty','red','blue','empty','empty'}, ...
+             {'red','empty','red','empty','red','empty'}};
+    references = {'red','empty','red'};
+    for c = 1:numel(cases)
+        [ex,rig,~] = fixture();
+        rig.colors = cases{c};
+        desired = circshift(rig.colors,-1);
+        res = struct('steps',[],'reference_washer',references{c});
+        report = ex.execute_solution(res,rig.colors,desired);
+        verifyEqual(t,report.final_slot_colors,desired);
+        verifyEqual(t,report.transfers_executed,0);
+    end
+    [ex,rig,~] = fixture();
+    rig.colors = {'empty','red','red','blue','empty','empty'};
+    initial = rig.colors;
+    desired = {'red','blue','empty','empty','empty','red'};
+    names = {'x0','x60','x120','x180','x240','x300'};
+    cfg = struct('initial_position',cell2struct(initial,names,2), ...
+                 'final_position',cell2struct(desired,names,2));
+    for reference = {'red','empty'}
+        rig.colors = initial; rig.offset_deg = 0;
+        opts = struct('reference_washer',reference{1});
+        evalc('solution = washer_algorithm(cfg,''LOW'',opts);');
+        report = ex.execute_solution(solution,initial,desired);
+        verifyEqual(t,report.final_slot_colors,desired);
+    end
+
+end

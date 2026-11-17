@@ -67,6 +67,11 @@ for i = 1:N
     final_def_board{i} = lower(strtrim(final_config(ang)));
 end
 
+if ~isequal(sort(current_board),sort(final_def_board))
+    error('washer_algorithm:ColorCountMismatch', ...
+        'Initial and final boards must contain the same color counts.');
+end
+
 % Magnet initial index (degree 0 corresponds to index 1)
 [~, magnet_idx] = min(abs(angles - magnet_start_degree));
 
@@ -115,7 +120,7 @@ end
 % 4. Build Target Board Aligned to Reference Washer
 % Find physical slot of reference washer in initial board
 ref_pos_init = find(strcmp(current_board, ref_washer), 1);
-ref_pos_final_def = find(strcmp(final_def_board, ref_washer), 1);
+[~, ref_pos_final_def] = compute_reference_score(current_board,final_def_board,ref_washer);
 
 target_board = cell(1, N);
 for k = 0:(N-1)
@@ -124,15 +129,13 @@ for k = 0:(N-1)
     target_board{phys_slot} = final_def_board{def_slot};
 end
 
-% Track locked washers (washers already in their final position)
-locked_mask = false(1, N);
-for i = 1:N
-    if strcmp(current_board{i}, target_board{i}) && ~strcmp(current_board{i}, 'empty')
-        locked_mask(i) = true;
-    end
+% Only exact nonempty matches are locked; equal colors are interchangeable.
+locked_mask = strcmp(current_board,target_board) & ~strcmp(current_board,'empty');
+max_steps = nnz(~locked_mask & ~strcmp(current_board,'empty'));
+if max_steps > 0 && ~any(strcmp(current_board,'empty'))
+    error('washer_algorithm:NoEmptyBuffer', ...
+        'An unsolved board requires an empty buffer slot.');
 end
-% Reference washer is always locked
-locked_mask(ref_pos_init) = true;
 
 % 5. Iterative Step Execution
 steps = struct([]);
@@ -143,6 +146,8 @@ total_cost = 0;
 state_history = {format_circular_state(current_board, ref_pos_init)};
 
 while true
+    locked_mask = strcmp(current_board,target_board) & ~strcmp(current_board,'empty');
+    prior_locked = locked_mask;
     % Check if all non-empty washers are in target positions
     unsolved_indices = [];
     for i = 1:N
@@ -155,6 +160,9 @@ while true
         break;
     end
 
+    if step_num >= max_steps
+        error('washer_algorithm:NoProgress','Planner exceeded its placement bound.');
+    end
     step_num = step_num + 1;
 
     % Evaluate all candidate washers
@@ -200,47 +208,60 @@ while true
         end
 
         % Washer needs to be placed into its target position
-        target_pos = find(strcmp(target_board, item), 1);
-        c_entry.target_pos = target_pos;
-        c_entry.target_angle = angles(target_pos);
-        occupant = current_board{target_pos};
+        eligible_targets = find(strcmp(target_board,item) & ~locked_mask);
+        source_entry = c_entry;
+        best_entry = c_entry;
+        for target_pos = eligible_targets
+            c_entry = source_entry;
+            c_entry.target_pos = target_pos;
+            c_entry.target_angle = angles(target_pos);
+            occupant = current_board{target_pos};
 
-        if strcmp(occupant, 'empty')
-            % Target position is already empty!
-            c_entry.empty_final = 0;
-            c_entry.final_to_empty = 0;
-            c_entry.start_to_init = circular_dist(magnet_idx, i, N);
-            c_entry.init_to_final = circular_dist(i, target_pos, N);
-            c_entry.magnet_cost = magnet_cost_per_activation;
-            c_entry.total_cost = c_entry.empty_final + c_entry.final_to_empty + ...
-                c_entry.start_to_init + c_entry.init_to_final + ...
-                c_entry.magnet_cost;
-            c_entry.status = 'Candidate';
-            c_entry.note = sprintf('Final pos (idx %d) is already ''empty''; move idx %d -> %d', ...
-                rel_idx(target_pos, ref_pos_init, N), rel_idx(i, ref_pos_init, N), rel_idx(target_pos, ref_pos_init, N));
-        else
-            % Target position occupied by occupant washer
-            % Find nearest empty position
-            empty_slots = find(strcmp(current_board, 'empty'));
-            [~, best_e_idx] = min(circular_dist(target_pos, empty_slots, N));
-            empty_pos = empty_slots(best_e_idx);
+            if strcmp(occupant, 'empty')
+                % Target position is already empty!
+                c_entry.empty_final = 0;
+                c_entry.final_to_empty = 0;
+                c_entry.start_to_init = circular_dist(magnet_idx, i, N);
+                c_entry.init_to_final = circular_dist(i, target_pos, N);
+                c_entry.magnet_cost = magnet_cost_per_activation;
+                c_entry.total_cost = c_entry.empty_final + c_entry.final_to_empty + ...
+                    c_entry.start_to_init + c_entry.init_to_final + ...
+                    c_entry.magnet_cost;
+                c_entry.status = 'Candidate';
+                c_entry.note = sprintf('Final pos (idx %d) is already ''empty''; move idx %d -> %d', ...
+                    rel_idx(target_pos, ref_pos_init, N), rel_idx(i, ref_pos_init, N), rel_idx(target_pos, ref_pos_init, N));
+            else
+                % Target position occupied by occupant washer
+                % Find nearest empty position
+                empty_slots = find(strcmp(current_board, 'empty'));
+                [~, best_e_idx] = min(circular_dist(target_pos, empty_slots, N));
+                empty_pos = empty_slots(best_e_idx);
 
-            c_entry.empty_final = circular_dist(magnet_idx, target_pos, N);
-            c_entry.final_to_empty = circular_dist(target_pos, empty_pos, N);
-            c_entry.start_to_init = circular_dist(empty_pos, i, N);
-            c_entry.init_to_final = circular_dist(i, target_pos, N);
-            c_entry.magnet_cost = 2 * magnet_cost_per_activation;
-            c_entry.total_cost = c_entry.empty_final + c_entry.final_to_empty + ...
-                c_entry.start_to_init + c_entry.init_to_final + ...
-                c_entry.magnet_cost;
-            c_entry.status = 'Candidate';
-            c_entry.note = sprintf('Final pos (idx %d) has ''%s''; move ''%s'' %d -> %d, then ''%s'' %d -> %d', ...
-                rel_idx(target_pos, ref_pos_init, N), occupant, occupant, ...
-                rel_idx(target_pos, ref_pos_init, N), rel_idx(empty_pos, ref_pos_init, N), ...
-                item, rel_idx(i, ref_pos_init, N), rel_idx(target_pos, ref_pos_init, N));
+                c_entry.empty_final = circular_dist(magnet_idx, target_pos, N);
+                c_entry.final_to_empty = circular_dist(target_pos, empty_pos, N);
+                c_entry.start_to_init = circular_dist(empty_pos, i, N);
+                c_entry.init_to_final = circular_dist(i, target_pos, N);
+                c_entry.magnet_cost = 2 * magnet_cost_per_activation;
+                c_entry.total_cost = c_entry.empty_final + c_entry.final_to_empty + ...
+                    c_entry.start_to_init + c_entry.init_to_final + ...
+                    c_entry.magnet_cost;
+                c_entry.status = 'Candidate';
+                c_entry.note = sprintf('Final pos (idx %d) has ''%s''; move ''%s'' %d -> %d, then ''%s'' %d -> %d', ...
+                    rel_idx(target_pos, ref_pos_init, N), occupant, occupant, ...
+                    rel_idx(target_pos, ref_pos_init, N), rel_idx(empty_pos, ref_pos_init, N), ...
+                    item, rel_idx(i, ref_pos_init, N), rel_idx(target_pos, ref_pos_init, N));
+            end
+
+            % Apply the established cost/tie order to targets of this source.
+            if c_entry.total_cost < best_entry.total_cost || ...
+                    (c_entry.total_cost == best_entry.total_cost && ...
+                     ((c_entry.empty_final == 0 && best_entry.empty_final > 0) || ...
+                      (c_entry.empty_final == best_entry.empty_final && ...
+                       c_entry.start_to_init < best_entry.start_to_init)))
+                best_entry = c_entry;
+            end
         end
-
-        candidate_evals = [candidate_evals; c_entry]; %#ok<AGROW>
+        candidate_evals = [candidate_evals; best_entry]; %#ok<AGROW>
     end
 
     % Select candidate with minimum total cost
@@ -322,8 +343,13 @@ while true
         state_history{end+1} = format_circular_state(current_board, ref_pos_init); %#ok<AGROW>
     end
 
-    % Lock placed washer
-    locked_mask(target_pos) = true;
+    % Each macro preserves established placements and adds at least one.
+    locked_mask = strcmp(current_board,target_board) & ~strcmp(current_board,'empty');
+    if ~all(locked_mask(prior_locked)) || nnz(locked_mask) <= nnz(prior_locked) || ...
+            ~isequal(sort(current_board),sort(final_def_board))
+        error('washer_algorithm:NoProgress', ...
+            'A macro must preserve placements and multiplicity and place a washer.');
+    end
 
     total_cost = total_cost + chosen.total_cost;
     step_record.state_after = format_circular_state(current_board, ref_pos_init);
@@ -400,23 +426,31 @@ for i = 1:length(fn)
 end
 end
 
-function score = compute_reference_score(init_board, final_def_board, candidate_item)
+function [score, idx_final] = compute_reference_score(init_board, final_def_board, candidate_item)
 N = length(init_board);
-idx_init = find(strcmp(init_board, candidate_item), 1);
-idx_final = find(strcmp(final_def_board, candidate_item), 1);
-if isempty(idx_init) || isempty(idx_final)
-    score = 0;
+idx_init = find(strcmp(init_board,candidate_item),1);
+final_indices = find(strcmp(final_def_board,candidate_item));
+score = 0;
+idx_final = [];
+if isempty(idx_init) || isempty(final_indices)
     return;
 end
-matches = 0;
-for k = 0:(N-1)
-    i_idx = 1 + mod(idx_init - 1 + k, N);
-    f_idx = 1 + mod(idx_final - 1 + k, N);
-    if strcmp(init_board{i_idx}, final_def_board{f_idx})
-        matches = matches + 1;
+idx_final = final_indices(1);
+% Keep the first physical occurrence on score ties, matching unique colors.
+for candidate_final = final_indices
+    matches = 0;
+    for k = 0:(N-1)
+        i_idx = 1 + mod(idx_init - 1 + k,N);
+        f_idx = 1 + mod(candidate_final - 1 + k,N);
+        if strcmp(init_board{i_idx},final_def_board{f_idx})
+            matches = matches + 1;
+        end
+    end
+    if matches > score
+        score = matches;
+        idx_final = candidate_final;
     end
 end
-score = matches;
 end
 
 function d = circular_dist(i, j, N)

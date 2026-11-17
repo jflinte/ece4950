@@ -50,6 +50,31 @@ The washer yielding the maximum score becomes the **Fixed Reference Washer**. Al
 > [!TIP]
 > **Zero-Cost Rigid Rotations**: When the initial configuration is a circular shift of the target, the baseline score is 6/6. The algorithm recognizes this immediately, executing **0 pick-and-place moves at cost 0** and instructing the turntable motor to simply rotate to the desired angle.
 
+### Repeated colors, validation, and termination
+
+Equal-color washers are interchangeable instances. Reference scoring holds the
+first initial occurrence fixed and evaluates every matching desired occurrence,
+retaining the first on score ties. The aligned target uses that same desired
+occurrence, so rigid rotations require no transfers even with repeated colors. For each misplaced physical
+source, evaluate only same-color target slots that are not already satisfied.
+Keep the best target per source using the existing cost and tie order; exact
+ties retain physical slot order. Candidate records keep numeric source/target
+slots, so executor replay does not depend on display strings or color identity.
+
+Initial and desired normalized color multisets must agree, otherwise the planner
+raises `washer_algorithm:ColorCountMismatch`. An unsolved aligned board without
+an empty buffer raises `washer_algorithm:NoEmptyBuffer`; solved full and all-empty
+boards remain zero-transfer solutions. After each macro, check unchanged color
+counts, preservation of every prior correct nonempty placement, and strictly more
+correct placements. Violations or exceeding the initial misplaced-washer count
+raise `washer_algorithm:NoProgress`. This is a theoretical termination bound,
+not a measured runtime claim.
+
+Final execution matches all six physical colors to the desired layout under each
+possible whole-slot rotation, choosing the shortest remaining rotation. A first
+occurrence of a repeated reference color does not identify a unique washer.
+No rotational match raises `MoveExecutor:FinalStateMismatch` before final motion.
+
 ### B. 5-Component Cost Breakdown
 At each iteration, for every candidate washer $W$ residing at $pos_{\text{init}}$ with target slot $pos_{\text{final}}$:
 1. **Empty Final Position** ($Start \to Final$): Distance the empty magnet arm travels from its current position to the obstructing washer at $pos_{\text{final}}$. ($0$ if target is already empty).
