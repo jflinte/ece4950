@@ -66,6 +66,12 @@ classdef MoveExecutor < handle
             verifications_passed = 0;
             bg_frame = obj.board_controller.background_frame;
 
+            % READ BOARD snaps to the nearest slot and can accept a common
+            % offset beyond the normal tracking window. Acquire that pose
+            % once, then normalize it before any planned move or descent.
+            [theta_offset, ~] = obj.rotate_and_align( ...
+                phys_board, theta_offset, 0, bg_frame, obj.config.rotation_alignment, true);
+
             % Reconstruct and execute each step from washer_algorithm
             for s = 1:numel(solve_res.steps)
                 step = solve_res.steps(s);
@@ -212,11 +218,12 @@ classdef MoveExecutor < handle
             end
         end
 
-        function [theta_offset, candidate] = rotate_and_align(obj, phys_board, theta_offset, rotation, bg_frame, candidate)
+        function [theta_offset, candidate] = rotate_and_align(obj, phys_board, theta_offset, rotation, bg_frame, candidate, initial_acquisition)
             % ROTATE_AND_ALIGN Keeps nominal slot orientation separate from
             % command compensation and measured physical residual. Invalid
             % measurements never authorize either corrective motion or descent.
-            before = obj.capture_alignment(phys_board, theta_offset, bg_frame);
+            if nargin < 7, initial_acquisition = false; end
+            before = obj.capture_alignment(phys_board, theta_offset, bg_frame, initial_acquisition);
             measurement = before;
             if rotation ~= 0
                 key = 'positive_bias_deg';
@@ -249,12 +256,13 @@ classdef MoveExecutor < handle
                 candidate.tolerance_deg,candidate.max_corrections);
         end
 
-        function measurement = capture_alignment(obj, phys_board, theta_offset, bg_frame)
+        function measurement = capture_alignment(obj, phys_board, theta_offset, bg_frame, initial_acquisition)
             % Strict capture prevents a hardware camera failure from being
             % mistaken for a successful synthetic measurement.
+            if nargin < 5, initial_acquisition = false; end
             frame = obj.board_controller.get_frame(true);
             measurement = obj.vision_system.measure_alignment( ...
-                frame,bg_frame,phys_board,theta_offset);
+                frame,bg_frame,phys_board,theta_offset,initial_acquisition);
             obj.alignment_checks = obj.alignment_checks + 1;
             if ~measurement.valid
                 error('MoveExecutor:AlignmentUnobservable', ...

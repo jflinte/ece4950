@@ -13,6 +13,32 @@ function test_hardware_model()
         block = blocks.item(k);
         byName(char(block.getAttribute('Name'))) = block;
     end
+    % The zero selector routes Constant1 (third input) into the motor error
+    % calculation. Dashboard/manual mode selects desiredPosition instead.
+    setpointSwitch = byName('Switch');
+    selector = byName('Constant');
+    motorSetpoint = byName('Constant1');
+    assert(strcmp(char(motorSetpoint.getAttribute('BlockType')), 'Constant'));
+    assert(strcmp(char(setpointSwitch.getAttribute('BlockType')), 'Switch'));
+    assert(strcmp(parameter(setpointSwitch, 'Criteria'), 'u2 > Threshold'));
+    threshold = parameter(setpointSwitch, 'Threshold');
+    % SLX omits the Simulink Switch default Threshold=0.
+    % https://www.mathworks.com/help/simulink/slref/switch.html
+    if isempty(threshold), threshold = '0'; end
+    threshold = str2double(threshold);
+    selectorValue = str2double(parameter(selector, 'Value'));
+    assert(selectorValue == 0 && threshold == 0, ...
+        'Saved selector must choose the absolute Constant1 motor target.');
+    assert(selectorValue <= threshold && 1 > threshold, ...
+        'Selector zero must pass input 3; selector one must pass manual input 1.');
+    assertConnected(doc, byName('Constant1'), setpointSwitch, 3);
+    assertConnected(doc, selector, setpointSwitch, 2);
+    assertConnected(doc, byName('desiredPosition'), setpointSwitch, 1);
+    assertConnected(doc, setpointSwitch, byName('Sum1'));
+    assert(strcmp(parameter(byName('Sum1'), 'Inputs'), '|+-'));
+    assertConnected(doc, byName('Motor'), byName('Sum1'), 2);
+    assertConnected(doc, byName('Sum1'), byName('PID Controller'));
+    assertConnected(doc, byName('PID Controller'), byName('Motor'));
     assert(isKey(byName, 'MagnetCommand'), ...
         'Model must contain a root MagnetCommand constant.');
     magnet = byName('MagnetCommand');
@@ -38,7 +64,7 @@ function test_hardware_model()
     assert(contains(motorText, '<P Name="Encoder">0</P>'));
     assert(contains(motorText, '<P Name="SampleTime">0.001</P>'));
     assert(~isempty(motor));
-    fprintf('PASS: saved model startup values, magnet wiring, servo and motor pins.\n');
+    fprintf('PASS: saved motor setpoint selection, startup values, actuator wiring and pins.\n');
 end
 
 function value = parameter(block, name)
@@ -53,15 +79,23 @@ function value = parameter(block, name)
     end
 end
 
-function assertConnected(doc, source, destination)
+function assertConnected(doc, source, destination, destinationInput)
+    if nargin < 4, destinationInput = 1; end
     sourcePort = [char(source.getAttribute('SID')) '#out:1'];
-    destinationPort = [char(destination.getAttribute('SID')) '#in:1'];
+    destinationPort = sprintf('%s#in:%d',char(destination.getAttribute('SID')),destinationInput);
     lines = doc.getElementsByTagName('Line');
     for k = 0:lines.getLength()-1
         line = lines.item(k);
-        if strcmp(parameter(line, 'Src'), sourcePort) && ...
-                strcmp(parameter(line, 'Dst'), destinationPort)
-            return;
+        if strcmp(parameter(line, 'Src'), sourcePort)
+            % A source can fan out through arbitrarily nested Branch nodes.
+            destinations = line.getElementsByTagName('P');
+            for j = 0:destinations.getLength()-1
+                p = destinations.item(j);
+                if strcmp(char(p.getAttribute('Name')), 'Dst') && ...
+                        strcmp(char(p.getTextContent()), destinationPort)
+                    return;
+                end
+            end
         end
     end
     error('test_hardware_model:MissingWire', 'Missing wire %s -> %s.', sourcePort, destinationPort);

@@ -72,3 +72,117 @@ function [cfg,bc,vs] = setup_board(ref)
         'simulation_timing',struct('rotate_board_ms',0,'move_arm_ms',0,'activate_magnet_ms',0)));
     gs = GameState(cfg); bc = BoardController(gs,cfg); vs = VisionSystem(gs,cfg);
 end
+
+function testInitialAcquisitionMatchesRepeatedColorsAndShuffledDetections(t)
+    cfg = ConfigManager(struct());
+    expected = {'red','red','empty','green','empty','blue'};
+    for offset = [-25 25]
+        d = struct('color_name',{'blue','red','green','red'}, ...
+            'angle',num2cell(mod([300 60 180 0]+offset,360)));
+        m = VisionSystem.estimate_alignment(d,expected,0,cfg.rotation_alignment,true);
+        verifyTrue(t,m.valid,m.reason);
+        verifyEqual(t,m.residual_deg,offset,'AbsTol',1e-10);
+        verifyEqual(t,m.max_abs_residual_deg,abs(offset),'AbsTol',1e-10);
+        verifyEqual(t,m.matched_count,4);
+        verifyEqual(t,m.valid_washers,d);
+        tracking = VisionSystem.estimate_alignment(d,expected,0,cfg.rotation_alignment,false);
+        verifyFalse(t,tracking.valid);
+        default_tracking = VisionSystem.estimate_alignment(d,expected,0,cfg.rotation_alignment);
+        verifyFalse(t,default_tracking.valid);
+    end
+end
+
+function testAcquisitionExclusiveHalfSlotAndTrackingInclusiveConfiguredLimit(t)
+    cfg = ConfigManager(struct());
+    expected = {'red','empty','empty','empty','empty','empty'};
+    for offset = [-30 30 -30.01 30.01]
+        d = struct('color_name','red','angle',mod(offset,360));
+        m = VisionSystem.estimate_alignment(d,expected,0,cfg.rotation_alignment,true);
+        verifyFalse(t,m.valid);
+        verifyNotEmpty(t,regexpi(m.reason,'recalibrat|READ BOARD','once'));
+    end
+    for offset = [-29.99 29.99]
+        d = struct('color_name','red','angle',mod(offset,360));
+        m = VisionSystem.estimate_alignment(d,expected,0,cfg.rotation_alignment,true);
+        verifyTrue(t,m.valid,m.reason);
+    end
+    for offset = [-cfg.rotation_alignment.association_limit_deg cfg.rotation_alignment.association_limit_deg]
+        d = struct('color_name','red','angle',mod(offset,360));
+        m = VisionSystem.estimate_alignment(d,expected,0,cfg.rotation_alignment,false);
+        verifyTrue(t,m.valid,m.reason);
+    end
+end
+
+function testAcquisitionPreservesSafetyRejections(t)
+    cfg = ConfigManager(struct());
+    expected = {'red','green','empty','empty','empty','empty'};
+    d = struct('color_name',{'red','green'},'angle',{25,85});
+    cases = {d(1), [d struct('color_name','blue','angle',145)], [d(1) d(1)]};
+    for k = 1:numel(cases)
+        m = VisionSystem.estimate_alignment(cases{k},expected,0,cfg.rotation_alignment,true);
+        verifyFalse(t,m.valid);
+    end
+    malformed = {NaN, Inf, [], [25 26], 25+1i, '25'};
+    for k = 1:numel(malformed)
+        invalid = d; invalid(1).angle = malformed{k};
+        m = VisionSystem.estimate_alignment(invalid,expected,0,cfg.rotation_alignment,true);
+        verifyFalse(t,m.valid);
+    end
+    m = VisionSystem.estimate_alignment(rmfield(d,'angle'),expected,0,cfg.rotation_alignment,true);
+    verifyFalse(t,m.valid);
+    m = VisionSystem.estimate_alignment(rmfield(d,'color_name'),expected,0,cfg.rotation_alignment,true);
+    verifyFalse(t,m.valid);
+    m = VisionSystem.estimate_alignment(d,expected(1:5),0,cfg.rotation_alignment,true);
+    verifyFalse(t,m.valid);
+    m = VisionSystem.estimate_alignment(d,expected,NaN,cfg.rotation_alignment,true);
+    verifyFalse(t,m.valid);
+    m = VisionSystem.estimate_alignment(struct('color_name',{},'angle',{}), ...
+        repmat({'empty'},1,6),0,cfg.rotation_alignment,true);
+    verifyFalse(t,m.valid);
+    d(2).angle = 60+25-3*cfg.rotation_alignment.tolerance_deg;
+    m = VisionSystem.estimate_alignment(d,expected,0,cfg.rotation_alignment,true);
+    verifyFalse(t,m.valid);
+    verifyNotEmpty(t,strfind(m.reason,'disagree'));
+end
+
+function testAcquisitionWrapAndResidualDisagreementTolerance(t)
+    cfg = ConfigManager(struct());
+    expected = {'red','green','empty','empty','empty','blue'};
+    for nominal = [0 360]
+        for offset = [-25 25]
+            d = struct('color_name',{'red','green','blue'}, ...
+                'angle',num2cell(mod([0 60 300]+nominal+offset,360)));
+            m = VisionSystem.estimate_alignment(d,expected,nominal,cfg.rotation_alignment,true);
+            verifyTrue(t,m.valid,m.reason);
+            verifyEqual(t,m.residual_deg,offset,'AbsTol',1e-10);
+        end
+    end
+    % Opposite deviations exactly at the configured tolerance remain valid.
+    expected = {'red','green','empty','empty','empty','empty'};
+    tolerance = cfg.rotation_alignment.tolerance_deg;
+    d = struct('color_name',{'red','green'},'angle',{25-tolerance,85+tolerance});
+    m = VisionSystem.estimate_alignment(d,expected,0,cfg.rotation_alignment,true);
+    verifyTrue(t,m.valid,m.reason);
+    verifyEqual(t,m.residual_deg,25,'AbsTol',1e-10);
+end
+
+function testReadBoardAtTwentyFiveDegreesSupportsInitialAcquisition(t)
+    colors = {'red','red','empty','green','empty','blue'};
+    for ref = [0 360]
+        for offset = [-25 25]
+            [~,bc,vs] = setup_board(ref);
+            bc.set_board_colors(colors);
+            bc.rotate_board(offset);
+            frame = bc.get_frame();
+            [snapped,~,~,~] = vs.read_board(frame,bc.background_frame,true);
+            verifyEqual(t,snapped,colors);
+            acquired = vs.measure_alignment(frame,bc.background_frame,snapped,0,true);
+            verifyTrue(t,acquired.valid,acquired.reason);
+            verifyEqual(t,acquired.residual_deg,offset,'AbsTol',.25);
+            tracking = vs.measure_alignment(frame,bc.background_frame,snapped,0,false);
+            verifyFalse(t,tracking.valid);
+            default_tracking = vs.measure_alignment(frame,bc.background_frame,snapped,0);
+            verifyFalse(t,default_tracking.valid);
+        end
+    end
+end

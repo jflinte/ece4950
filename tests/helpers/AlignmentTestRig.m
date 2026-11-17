@@ -20,6 +20,8 @@ classdef AlignmentTestRig < handle
         fail_rotation_number = Inf
         fail_capture_number = Inf
         landmark_deviation_deg = 0
+        acquisition_modes = []
+        alignment_settings = struct('association_limit_deg',20,'tolerance_deg',2)
         fail_drop_verification = false
         stuck = false
     end
@@ -66,15 +68,24 @@ classdef AlignmentTestRig < handle
                 obj.colors{slot} = obj.held_washer; obj.held_washer = 'empty';
             end
         end
-        function m = measure_alignment(obj,frame,~,expected,nominal)
-            valid = isequal(expected,frame.colors) && any(~strcmp(expected,'empty'));
-            if obj.invalid_when_held && ~strcmp(obj.held_washer,'empty'), valid = false; end
-            residual = mod(frame.offset-nominal+180,360)-180;
-            m = struct('valid',valid,'residual_deg',residual, ...
-                'max_abs_residual_deg',abs(residual)+obj.landmark_deviation_deg, ...
-                'matched_count',nnz(~strcmp(expected,'empty')),'reason','test mismatch', ...
-                'valid_washers',[]);
-            if valid, obj.event_log{end+1} = 'measure:valid';
+        function m = measure_alignment(obj,frame,~,expected,nominal,initial_acquisition)
+            if nargin < 6, initial_acquisition = false; end
+            obj.acquisition_modes(end+1) = initial_acquisition;
+            occupied = find(~strcmp(frame.colors,'empty'));
+            washers = struct('color_name',frame.colors(occupied), ...
+                'angle',num2cell(mod((occupied-1)*60+frame.offset,360)));
+            if initial_acquisition
+                m = VisionSystem.estimate_alignment(washers,expected,nominal, ...
+                    obj.alignment_settings,true);
+            else
+                m = VisionSystem.estimate_alignment(washers,expected,nominal, ...
+                    obj.alignment_settings);
+            end
+            m.max_abs_residual_deg = m.max_abs_residual_deg + obj.landmark_deviation_deg;
+            if obj.invalid_when_held && ~strcmp(obj.held_washer,'empty')
+                m.valid = false; m.reason = 'test mismatch';
+            end
+            if m.valid, obj.event_log{end+1} = 'measure:valid';
             else, obj.event_log{end+1} = 'measure:invalid'; end
         end
         function [ok,color,slots,washers] = verify_slot_at_zero(obj,frame,~,expected,~)

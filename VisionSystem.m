@@ -168,11 +168,14 @@ classdef VisionSystem < handle
             end
         end
 
-        function measurement = measure_alignment(obj, frame, bg_frame, expected_colors, nominal_offset_deg)
+        function measurement = measure_alignment(obj, frame, bg_frame, expected_colors, nominal_offset_deg, initial_acquisition)
             % MEASURE_ALIGNMENT Uses raw angles, never snapped occupancy, for pose.
+            if nargin < 6
+                initial_acquisition = false;
+            end
             [~, washers, ~, ~] = obj.read_board(frame, bg_frame, true);
             measurement = VisionSystem.estimate_alignment(washers, expected_colors, ...
-                nominal_offset_deg, obj.config.rotation_alignment);
+                nominal_offset_deg, obj.config.rotation_alignment, initial_acquisition);
         end
 
         function [is_verified, detected_at_zero, slot_colors, valid_washers] = verify_slot_at_zero(obj, frame, bg_frame, expected_color, context_label)
@@ -203,12 +206,21 @@ classdef VisionSystem < handle
     end
 
     methods (Static)
-        function measurement = estimate_alignment(washers, expected_colors, nominal_offset_deg, settings)
+        function measurement = estimate_alignment(washers, expected_colors, nominal_offset_deg, settings, initial_acquisition)
             % ESTIMATE_ALIGNMENT Conservative one-to-one visible board matching.
             % expected_colors is indexed by physical slot. Positive residual
             % means the board is clockwise beyond its nominal orientation.
+            % Initial acquisition uses the strict nearest-slot interval;
+            % subsequent tracking retains the configured association limit.
+            if nargin < 5
+                initial_acquisition = false;
+            end
             measurement = struct('valid',false,'residual_deg',NaN,'max_abs_residual_deg',Inf, ...
                 'matched_count',0,'reason','','valid_washers',washers);
+            if ~islogical(initial_acquisition) || ~isscalar(initial_acquisition)
+                measurement.reason = 'Initial acquisition mode must be a logical scalar.';
+                return;
+            end
             if ~iscell(expected_colors) || numel(expected_colors) ~= 6 || ...
                     ~isnumeric(nominal_offset_deg) || ~isreal(nominal_offset_deg) || ...
                     ~isscalar(nominal_offset_deg) || ~isfinite(nominal_offset_deg)
@@ -238,13 +250,23 @@ classdef VisionSystem < handle
                         return;
                     end
                     delta = mod(washers(j).angle - expected_angles(k) + 180,360)-180;
+                    if initial_acquisition
+                        angle_matches = abs(delta) < 30;
+                    else
+                        angle_matches = abs(delta) <= settings.association_limit_deg;
+                    end
                     if strcmp(washers(j).color_name,expected_colors{occupied(k)}) && ...
-                            abs(delta) <= settings.association_limit_deg
+                            angle_matches
                         candidates(end+1) = j; %#ok<AGROW>
                     end
                 end
                 if numel(candidates) ~= 1 || used(candidates(1))
-                    measurement.reason = 'Missing or ambiguous washer association.';
+                    if initial_acquisition
+                        measurement.reason = ['Cannot acquire a unique board pose. ' ...
+                            'Recalibrate and READ BOARD before execution.'];
+                    else
+                        measurement.reason = 'Missing or ambiguous washer association.';
+                    end
                     return;
                 end
                 j = candidates(1); used(j) = true;

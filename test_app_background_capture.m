@@ -108,11 +108,19 @@ function testSolveGuardAndRestoration(testCase)
     verifyEqual(testCase, char(fig.UserData.btn_capture.Enable), 'on');
     verifyEqual(testCase, char(fig.UserData.btn_solve.Enable), 'on');
     fig.UserData.load_template_fn();
-    % The configured nonzero camera axis causes a real CV execution failure.
-    fig.UserData.configManager.board_geometry.reference_axis_deg = 120;
+    % Strict initial pose capture fails before any hardware command can run.
+    camera = bc.cam;
+    commands = bc.command_log;
+    bc.is_simulation = false;
+    bc.cam = struct('snapshot', @failedSnapshot);
     failure_output = evalc('fig.UserData.solve_board_fn();');
     verifyTrue(testCase, contains(failure_output, 'Solver / Execution Error'));
+    verifyTrue(testCase, contains(failure_output, 'camera disconnected'));
+    verifyEqual(testCase, bc.command_log, commands);
     verifyEqual(testCase, char(fig.UserData.btn_capture.Enable), 'on');
+    verifyEqual(testCase, char(fig.UserData.btn_solve.Enable), 'on');
+    bc.is_simulation = true;
+    bc.cam = camera;
     pushCapture(fig);
     verifyTrue(testCase, contains(lower(fig.UserData.capture_status.Text), 'captured'));
 

@@ -21,6 +21,118 @@ function testFractionalShortestRotation(t)
     verifyEqual(t,MoveExecutor.shortest_rotation(359.25),-.75,'AbsTol',1e-12);
 end
 
+function testInitialAcquisitionCorrectsBothSignsWithoutLearning(t)
+    for offset = [-25,25]
+        [ex,rig,cfg] = fixture();
+        rig.offset_deg = offset;
+        cfg.rotation_alignment.positive_bias_deg = .75;
+        cfg.rotation_alignment.negative_bias_deg = -.5;
+        original = cfg.rotation_alignment;
+        res = struct('steps',[],'reference_washer','red');
+        report = ex.execute_solution(res,rig.colors,rig.colors);
+        verifyEqual(t,rig.rotations,-sign(offset)*[10,10,5],'AbsTol',1e-9);
+        verifyEqual(t,report.alignment_corrections,3);
+        verifyEqual(t,report.final_slot_colors,rig.colors);
+        verifyEqual(t,report.net_rotation_deg,0);
+        verifyEqual(t,cfg.rotation_alignment,original);
+        verifyEqual(t,nnz(rig.acquisition_modes),1);
+        verifyEqual(t,rig.acquisition_modes(1),1);
+        verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+    end
+end
+
+function testInitialAcquisitionCompletesBeforeTransfer(t)
+    for offset = [-25,25]
+        [ex,rig,cfg] = fixture(); rig.offset_deg = offset;
+        initial = rig.colors;
+        desired = initial; desired([1,2]) = desired([2,1]);
+        cb = struct('current_pos',2,'target_pos',1,'washer','red');
+        res = struct('steps',struct('cost_breakdown',cb),'reference_washer','red');
+        report = ex.execute_solution(res,initial,desired);
+        verifyEqual(t,rig.rotations(1:3),-sign(offset)*[10,10,5],'AbsTol',1e-9);
+        verifyEqual(t,report.final_slot_colors,desired);
+        verifyEqual(t,report.verifications_passed,2);
+        first_down = find(strcmp(rig.event_log,'arm:down'),1);
+        verifyEqual(t,nnz(strcmp(rig.event_log(1:first_down),'rotate')),4);
+        verifyEqual(t,nnz(rig.acquisition_modes),1);
+        verifyEqual(t,cfg.rotation_alignment.positive_bias_deg,0,'AbsTol',1e-9);
+        verifyEqual(t,cfg.rotation_alignment.negative_bias_deg,0,'AbsTol',1e-9);
+    end
+end
+
+function testInitialAcquisitionRejectsBoundaryAndMissingLandmarks(t)
+    for offset = [-30,30]
+        [ex,rig,~] = fixture(); rig.offset_deg = offset;
+        res = struct('steps',[],'reference_washer','red');
+        verifyError(t,@() ex.execute_solution(res,rig.colors,rig.colors), ...
+            'MoveExecutor:AlignmentUnobservable');
+        verifyEmpty(t,rig.rotations);
+        verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+    end
+    [ex,rig,~] = fixture(); initial = rig.colors; rig.colors{2} = 'empty';
+    verifyError(t,@() ex.execute_solution(res,initial,initial), ...
+        'MoveExecutor:AlignmentUnobservable');
+    verifyEmpty(t,rig.rotations);
+end
+
+function testAcquisitionCannotBeReusedAfterFailedCorrection(t)
+    [ex,rig,~] = fixture(); rig.offset_deg = 25; rig.stuck = true;
+    res = struct('steps',[],'reference_washer','red');
+    verifyError(t,@() ex.execute_solution(res,rig.colors,rig.colors), ...
+        'MoveExecutor:AlignmentUnobservable');
+    verifyEqual(t,rig.rotations,-10,'AbsTol',1e-9);
+    verifyEqual(t,rig.acquisition_modes,[1,0]);
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+end
+
+function testInitialCorrectionCaptureFailureStopsBeforeTransfer(t)
+    [ex,rig,cfg] = fixture(); rig.offset_deg = 25;
+    rig.fail_capture_number = 2; original = cfg.rotation_alignment;
+    cb = struct('current_pos',2,'target_pos',1,'washer','red');
+    res = struct('steps',struct('cost_breakdown',cb),'reference_washer','red');
+    verifyError(t,@() ex.execute_solution(res,rig.colors,rig.colors),'AlignmentTest:Camera');
+    verifyEqual(t,rig.rotations,-10,'AbsTol',1e-9);
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+    verifyEqual(t,cfg.rotation_alignment,original);
+end
+
+function testNominalMoveCannotReacquireLargeMotorError(t)
+    [ex,rig,~] = fixture(); rig.negative_error_deg = -25;
+    initial = rig.colors; desired = initial; desired([1,2]) = desired([2,1]);
+    cb = struct('current_pos',2,'target_pos',1,'washer','red');
+    res = struct('steps',struct('cost_breakdown',cb),'reference_washer','red');
+    verifyError(t,@() ex.execute_solution(res,initial,desired), ...
+        'MoveExecutor:AlignmentUnobservable');
+    verifyEqual(t,rig.rotations,-60,'AbsTol',1e-9);
+    verifyEqual(t,nnz(rig.acquisition_modes),1);
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+end
+
+function testRealSyntheticSolveCorrectsInitialTwentyFiveDegreeOffset(t)
+    template = fullfile('configs','washer_algorithm','config_template.json');
+    data = jsondecode(fileread(template));
+    initial = reshape(struct2cell(data.initial_position),1,[]);
+    desired = reshape(struct2cell(data.final_position),1,[]);
+    solution = washer_algorithm(template,'LOW');
+    for offset = [-25,25]
+        cfg = ConfigManager(struct('simulation',true, ...
+            'board_geometry',struct('reference_axis_deg',359.9), ...
+            'simulation_timing',struct('rotate_board_ms',0,'move_arm_ms',0,'activate_magnet_ms',0)));
+        gs = GameState(cfg); bc = BoardController(gs,cfg); vs = VisionSystem(gs,cfg);
+        bc.set_board_colors(initial); bc.rotate_board(offset);
+        snapped = vs.read_board(bc.get_frame(),bc.background_frame,true);
+        verifyEqual(t,snapped,initial);
+        ex = MoveExecutor(bc,vs,gs,cfg);
+        report = ex.execute_solution(solution,snapped,desired);
+        verifyEqual(t,report.final_slot_colors,desired);
+        verifyGreaterThanOrEqual(t,report.alignment_corrections,3);
+        verifyEqual(t,report.verifications_passed,2*report.transfers_executed);
+        measured = vs.measure_alignment(bc.get_frame(),bc.background_frame,desired,0);
+        verifyTrue(t,measured.valid,measured.reason);
+        verifyLessThanOrEqual(t,measured.max_abs_residual_deg,cfg.rotation_alignment.tolerance_deg);
+    end
+end
+
 function testCorrectsBothDirectionsBeforeDescent(t)
     [ex,rig,cfg] = fixture();
     rig.positive_error_deg = 4; rig.negative_error_deg = -4;
