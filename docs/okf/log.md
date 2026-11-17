@@ -40,3 +40,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-17T18:38:38Z: Documented sticky solve cancellation on operator window closure, issued-command completion, retained arm/magnet state, and manual recovery (#24).
 
 - 2026-11-17T18:39:00Z: Document duplicate-color placement invariants and full-layout executor final rotation (#25)
+
+- 2026-11-17T23:30:17Z: Issue #29: preserve numeric two-column board angles in either column order, reject malformed numeric angles explicitly, and retain empty numeric color cells beside explicit angles and existing nearest-slot/vector/UI contracts.
