@@ -2,7 +2,7 @@
 type: Hardware
 title: "Actuator Hardware Control"
 description: "Simulink interfaces, arm calibration, and settling configuration for the board motor, servo arm, and electromagnet."
-timestamp: "2026-11-13T00:00:00Z"
+timestamp: "2026-11-17T00:00:00Z"
 tags: ["arduino", "simulink", "motor-control", "electromagnet"]
 resource: "../../../SpringMotorModel_1_.slx"
 ---
@@ -29,7 +29,7 @@ Preserve fractional deltas: 359.5 degrees plus 1.25 becomes 360.75 degrees, and 
 
 Rebuild and deploy the updated model before live operation. It must be loaded, running, and connected in external mode; camera readiness does not prove actuator readiness. Check readiness before each write and after settling. A failed command aborts the sequence; a successful parameter write followed by a lost connection cannot undo motion already issued.
 
-Compilation requires the Arduino Simulink support package and the existing custom `Encoder_arduino` System object on the MATLAB path. The custom class is absent from this checkout; model loading and saved-wiring checks are possible here, but diagram update and host compilation fail until that dependency is supplied. The model retains its existing `PreLoadFcn` (`app`); loading it opens the default simulation UI.
+Compilation requires the Arduino Simulink support package and the existing custom `Encoder_arduino` System object on the MATLAB path. The custom class is absent from this checkout; model loading and saved-wiring checks are possible here, but diagram update and host compilation fail until that dependency is supplied. The saved model has no live `PreLoadFcn`: loading it does not start the app, create a controller, or initialize a camera. Load, build, deploy, run, and connect the model before explicitly starting `app('configs/app/config_main.json')`. Controller construction then performs its normal initial arm command against the ready target. `test_hardware_model_loading` first rejects any nonempty saved preload before attempting a guarded cold load, and verifies stopped/disconnected state, no operator UI or camera initialization, the existing active controller, and unchanged model bytes after close without saving. The one-time offline repair helper `scripts/remove_hardware_model_preload.py` removes only the exact former callback element and verifies all archive members with SHA-256 before replacement; it never loads the model.
 
 Configure `hardware_timing.rotate_board_ms` and `hardware_timing.move_arm_ms` independently in the application JSON or ConfigManager. Both initially default to 300 ms and accept finite nonnegative scalar values. Zero disables that wait. These are live settling intervals, independent of `simulation_timing`.
 
