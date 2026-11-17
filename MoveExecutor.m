@@ -23,6 +23,10 @@ classdef MoveExecutor < handle
         alignment_corrections = 0
     end
 
+    properties (SetAccess = private)
+        cancel_requested = false
+    end
+
     methods
         function obj = MoveExecutor(board_controller, vision_system, game_state, config_mgr)
             % MOVEEXECUTOR Construct a MoveExecutor bound to controller, vision, and state.
@@ -38,9 +42,23 @@ classdef MoveExecutor < handle
             end
         end
 
+        function request_cancel(obj)
+            % Sticky: never reset at solve entry, including a close during drawnow.
+            % The active controller command finishes; recovery issues no commands.
+            obj.cancel_requested = true;
+        end
+
+        function check_cancelled(obj)
+            if obj.cancel_requested
+                error('MoveExecutor:Cancelled', ...
+                    'Solve cancelled. Arm and magnet retained; manual recovery required.');
+            end
+        end
+
         function exec_report = execute_solution(obj, solve_res, initial_colors, desired_colors)
             % EXECUTE_SOLUTION Executes all transfers in solve_res on the board
             % via 0° rotations and verifies every pickup and drop with VisionSystem.
+            obj.check_cancelled();
             angles = [0, 60, 120, 180, 240, 300];
             N = 6;
             obj.alignment_checks = 0;
@@ -132,13 +150,15 @@ classdef MoveExecutor < handle
                 phys_board, theta_offset, align_rot, bg_frame, obj.config.rotation_alignment);
 
             % Final CV board read to confirm completed state
+            obj.check_cancelled();
             final_frame = obj.board_controller.get_frame(true);
+            obj.check_cancelled();
             [final_slot_colors, final_valid_washers, ~, ~] = obj.vision_system.read_board(final_frame, bg_frame, true);
             obj.notify_frame_update(final_frame, final_valid_washers);
             if ~isequal(reshape(final_slot_colors,1,[]), final_def_board)
                 error('MoveExecutor:FinalStateMismatch', 'Final CV board does not match the requested layout.');
             end
-
+            obj.check_cancelled();
             exec_report = struct( ...
                 'transfers_executed', transfers_executed, ...
                 'verifications_passed', verifications_passed, ...
@@ -153,11 +173,13 @@ classdef MoveExecutor < handle
             % PERFORM_SINGLE_TRANSFER Rotates src_slot to 0°, picks up washer_color,
             % verifies 0° is 'empty', rotates dst_slot to 0°, drops washer_color,
             % and verifies 0° reads washer_color.
-
+            obj.check_cancelled();
             if nargin < 7 || isempty(phys_board)
                 % Compatibility for direct callers: recover physical slot identity
                 % from a fresh world-indexed board read at this nominal orientation.
+                obj.check_cancelled();
                 frame = obj.board_controller.get_frame(true);
+                obj.check_cancelled();
                 slots = obj.vision_system.read_board(frame,bg_frame,true);
                 phys_board = circshift(reshape(slots,1,[]),-round(theta_offset/60));
             end
@@ -177,12 +199,17 @@ classdef MoveExecutor < handle
                 phys_board, theta_offset, rot_to_pickup, bg_frame, candidate);
 
             % 2. Pick up washer at 0°
+            obj.check_cancelled();
             obj.board_controller.move_arm('down');
+            obj.check_cancelled();
             obj.board_controller.activate_magnet('on');
+            obj.check_cancelled();
             obj.board_controller.move_arm('up');
-
+            obj.check_cancelled();
             % 3. Verify 0° slot now reads 'empty'
+            obj.check_cancelled();
             frame_after_pickup = obj.board_controller.get_frame(true);
+            obj.check_cancelled();
             [~, ~, ~, valid_w_pickup] = obj.vision_system.verify_slot_at_zero( ...
                 frame_after_pickup, bg_frame, 'empty', sprintf('Pickup of "%s"', washer_color));
             obj.notify_frame_update(frame_after_pickup, valid_w_pickup);
@@ -197,18 +224,24 @@ classdef MoveExecutor < handle
                 phys_board, theta_offset, rot_to_drop, bg_frame, candidate);
 
             % 5. Drop washer at 0°
+            obj.check_cancelled();
             obj.board_controller.move_arm('down');
+            obj.check_cancelled();
             obj.board_controller.activate_magnet('off');
+            obj.check_cancelled();
             obj.board_controller.move_arm('up');
-
+            obj.check_cancelled();
             % 6. Verify 0° slot now reads washer_color
+            obj.check_cancelled();
             frame_after_drop = obj.board_controller.get_frame(true);
+            obj.check_cancelled();
             [~, ~, ~, valid_w_drop] = obj.vision_system.verify_slot_at_zero( ...
                 frame_after_drop, bg_frame, washer_color, sprintf('Drop-off of "%s"', washer_color));
             obj.notify_frame_update(frame_after_drop, valid_w_drop);
             % A controller can explicitly simulate while sharing a live config.
             % Its synthetic observations must not alter that hardware calibration,
             % even in memory. Normal simulation configs may still learn in memory.
+            obj.check_cancelled();
             actual_simulation = obj.board_controller.is_simulation;
             if ~actual_simulation || obj.config.simulation
                 alignment = obj.config.rotation_alignment;
@@ -216,7 +249,9 @@ classdef MoveExecutor < handle
                 alignment.negative_bias_deg = candidate.negative_bias_deg;
                 obj.config.rotation_alignment = alignment;
                 if ~actual_simulation
+                    obj.check_cancelled();
                     obj.config.persist_rotation_biases();
+                    obj.check_cancelled();
                 end
             end
         end
@@ -225,6 +260,7 @@ classdef MoveExecutor < handle
             % ROTATE_AND_ALIGN Keeps nominal slot orientation separate from
             % command compensation and measured physical residual. Invalid
             % measurements never authorize either corrective motion or descent.
+            obj.check_cancelled();
             if nargin < 7, initial_acquisition = false; end
             before = obj.capture_alignment(phys_board, theta_offset, bg_frame, initial_acquisition);
             measurement = before;
@@ -232,7 +268,9 @@ classdef MoveExecutor < handle
                 key = 'positive_bias_deg';
                 if rotation < 0, key = 'negative_bias_deg'; end
                 command = rotation + candidate.(key);
+                obj.check_cancelled();
                 obj.board_controller.rotate_board(command);
+                obj.check_cancelled();
                 theta_offset = mod(theta_offset + rotation,360);
                 measurement = obj.capture_alignment(phys_board, theta_offset, bg_frame);
                 move_error = MoveExecutor.shortest_rotation( ...
@@ -242,6 +280,7 @@ classdef MoveExecutor < handle
                 candidate.(key) = max(-limit,min(limit,learned));
             end
             for attempt = 0:candidate.max_corrections
+                obj.check_cancelled();
                 if measurement.max_abs_residual_deg <= candidate.tolerance_deg
                     fprintf('[CV ALIGNMENT] Verified residual %.3f degrees (%d corrections).\n', ...
                         measurement.residual_deg,attempt);
@@ -250,7 +289,9 @@ classdef MoveExecutor < handle
                 if attempt == candidate.max_corrections, break; end
                 correction = max(-candidate.max_correction_deg, ...
                     min(candidate.max_correction_deg,-measurement.residual_deg));
+                obj.check_cancelled();
                 obj.board_controller.rotate_board(correction);
+                obj.check_cancelled();
                 obj.alignment_corrections = obj.alignment_corrections + 1;
                 measurement = obj.capture_alignment(phys_board, theta_offset, bg_frame);
             end
@@ -263,9 +304,13 @@ classdef MoveExecutor < handle
             % Strict capture prevents a hardware camera failure from being
             % mistaken for a successful synthetic measurement.
             if nargin < 5, initial_acquisition = false; end
+            obj.check_cancelled();
             frame = obj.board_controller.get_frame(true);
+            obj.check_cancelled();
             measurement = obj.vision_system.measure_alignment( ...
                 frame,bg_frame,phys_board,theta_offset,initial_acquisition);
+            obj.check_cancelled();
+            obj.notify_frame_update(frame, []);
             obj.alignment_checks = obj.alignment_checks + 1;
             if ~measurement.valid
                 error('MoveExecutor:AlignmentUnobservable', ...
@@ -274,10 +319,13 @@ classdef MoveExecutor < handle
         end
 
         function notify_frame_update(obj, frame, valid_washers)
-            % NOTIFY_FRAME_UPDATE Invokes optional UI callback to refresh video display.
+            % NOTIFY_FRAME_UPDATE Cancellation must escape callback error isolation.
+            obj.check_cancelled();
             if ~isempty(obj.frame_update_callback) && isa(obj.frame_update_callback, 'function_handle')
                 if nargin < 2 || isempty(frame)
+                    obj.check_cancelled();
                     frame = obj.board_controller.get_frame();
+                    obj.check_cancelled();
                 end
                 if nargin < 3
                     valid_washers = [];
@@ -287,6 +335,7 @@ classdef MoveExecutor < handle
                 catch
                 end
             end
+            obj.check_cancelled();
         end
     end
 

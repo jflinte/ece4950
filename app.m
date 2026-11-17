@@ -127,6 +127,7 @@ function varargout = app(cam_input)
 
     %% 5. RIGHT PANE CONTROLS
     solve_in_progress = false;
+    closing = false;
     reference_dragging = false;
     ax_video = uiaxes(panel_right, ...
         'Position', [15, 220, 435, 275], ...
@@ -478,7 +479,7 @@ function varargout = app(cam_input)
     end
 
     function stream_tick()
-        if ~isvalid(fig) || ~isvalid(ax_video)
+        if closing || ~isvalid(fig) || ~isvalid(ax_video)
             cleanup();
             return;
         end
@@ -616,7 +617,7 @@ function varargout = app(cam_input)
         % sequence with washer_algorithm, executes 0° piece movements and CV
         % verification via MoveExecutor, prints total solve time, updates CURRENT CONFIG,
         % and resets NEW CONFIG to "Select Washer".
-        if solve_in_progress, return; end
+        if closing || ~isvalid(fig) || solve_in_progress, return; end
         end_reference_drag();
         solve_in_progress = true;
         restore_btn = onCleanup(@() restore_solve_button());
@@ -625,6 +626,7 @@ function varargout = app(cam_input)
         btn_solve.Text = 'SOLVING...';
         btn_solve.BackgroundColor = [0.6, 0.6, 0.6];
         drawnow;
+        if closing || ~isvalid(fig), return; end
 
         if isvalid(fig) && isstruct(fig.UserData)
             fig.UserData.last_solve_button_state_during_run = struct( ...
@@ -685,6 +687,8 @@ function varargout = app(cam_input)
 
                 % Execute physical/simulated moves via 0° station with step-by-step CV verification
                 exec_report = moveExecutor.execute_solution(res, uit.Data(:, 2), uit.Data(:, 3));
+                if closing || ~isvalid(fig), return; end
+                moveExecutor.check_cancelled();
                 gameState.solve_result.execution_report = exec_report;
 
                 % Update CURRENT CONFIG to the new board state and reset NEW CONFIG to "Select Washer"
@@ -704,12 +708,17 @@ function varargout = app(cam_input)
                     res.total_cost, res.total_steps, total_elapsed_s);
             end
         catch ME
-            fprintf('[SOLVE BOARD] Solver / Execution Error: %s\n', ME.message);
+            if strcmp(ME.identifier, 'MoveExecutor:Cancelled')
+                fprintf('[SOLVE BOARD] Solve cancelled. Arm and magnet retained; manual recovery required.\n');
+            else
+                fprintf('[SOLVE BOARD] Solver / Execution Error: %s\n', ME.message);
+            end
         end
     end
 
     function restore_solve_button()
         solve_in_progress = false;
+        if closing || ~isvalid(fig), return; end
         if isvalid(btn_capture)
             if config_mgr.app_ui.enable_background_capture
                 btn_capture.Enable = 'on';
@@ -726,6 +735,8 @@ function varargout = app(cam_input)
     end
 
     function cleanup()
+        closing = true;
+        moveExecutor.request_cancel();
         end_reference_drag();
         try
             if ~isempty(vidTimer) && isvalid(vidTimer)
