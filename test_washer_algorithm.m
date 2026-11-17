@@ -82,6 +82,10 @@ function test_washer_algorithm()
             i, expected_states{i}, res.state_history{i}));
     end
 
+    assert(isequal({res.steps.chosen_washer},{'blue','green','yellow'}));
+    assert(isequal(arrayfun(@(step) step.cost_breakdown.total_cost,res.steps),[6;11;6]));
+    assert(res.total_cost == 23);
+    replay_plan({'empty','yellow','black','red','blue','green'},res);
     assert(res.is_solved == true, 'Puzzle must be solved.');
     tests_passed = tests_passed + 1;
     fprintf('  -> PASSED\n\n');
@@ -166,8 +170,105 @@ function test_washer_algorithm()
     tests_passed = tests_passed + 1;
     fprintf('  -> PASSED\n\n');
 
+    %% Duplicate-color regression and independent numeric replay
+    tests_run = tests_run + 1;
+    initial = {'red','red','blue','empty','empty','empty'};
+    desired = {'red','blue','empty','red','empty','empty'};
+    cfg = duplicate_config(initial,desired);
+    evalc('res_duplicate = washer_algorithm(cfg, ''LOW'');');
+    replay_plan(initial,res_duplicate);
+    assert(res_duplicate.total_steps <= 2);
+    multisets = {[1 1 2 0 0 0],[1 1 2 2 0 0],[1 1 1 2 0 0],[1 1 1 0 0 0]};
+    palette = {'empty','red','blue'};
+    for m = 1:numel(multisets)
+        initial = palette(multisets{m}+1);
+        permutations = unique(perms(multisets{m}),'rows');
+        references = unique(initial);
+        for row = 1:size(permutations,1)
+            cfg = duplicate_config(initial,palette(permutations(row,:)+1));
+            for ref = 1:numel(references)
+                opts = struct('reference_washer',references{ref});
+                evalc('res_duplicate = washer_algorithm(cfg, ''LOW'', opts);');
+                replay_plan(initial,res_duplicate);
+            end
+        end
+        for shift = 0:5
+            cfg = duplicate_config(initial,circshift(initial,shift));
+            for ref = 1:numel(references)
+                opts = struct('reference_washer',references{ref});
+                evalc('res_duplicate = washer_algorithm(cfg, ''LOW'', opts);');
+                replay_plan(initial,res_duplicate);
+                assert(res_duplicate.total_steps == 0 && res_duplicate.total_cost == 0, ...
+                    'Rigid duplicate-color rotations require no transfers.');
+            end
+        end
+    end
+    initial = repmat({'empty'},1,6);
+    cfg = duplicate_config(initial,initial);
+    evalc('res_duplicate = washer_algorithm(cfg, ''LOW'');');
+    replay_plan(initial,res_duplicate);
+    assert(res_duplicate.total_steps == 0);
+    full = {'red','blue','green','yellow','black','white'};
+    cfg = duplicate_config(full,full);
+    evalc('res_duplicate = washer_algorithm(cfg, ''LOW'');');
+    assert(res_duplicate.total_steps == 0);
+    desired = full; desired([2 3]) = desired([3 2]);
+    assert_solver_error(duplicate_config(full,desired),'washer_algorithm:NoEmptyBuffer');
+    initial = {'red','red','blue','empty','empty','empty'};
+    desired = {'red','blue','blue','empty','empty','empty'};
+    assert_solver_error(duplicate_config(initial,desired),'washer_algorithm:ColorCountMismatch');
+    tests_passed = tests_passed + 1;
+    fprintf('  -> Duplicate-color multiset and replay checks PASSED\n');
+
     %% Summary
     fprintf('====================================================\n');
     fprintf('  RESULTS: %d of %d tests passed successfully!\n', tests_passed, tests_run);
     fprintf('====================================================\n');
+end
+
+function cfg = duplicate_config(initial,desired)
+    names = {'x0','x60','x120','x180','x240','x300'};
+    cfg = struct('initial_position',cell2struct(initial,names,2), ...
+                 'final_position',cell2struct(desired,names,2));
+end
+
+function replay_plan(initial,result)
+    % Reconstruct numeric records with executor nearest-empty semantics.
+    board = initial; target = result.target_board;
+    locked = strcmp(board,target) & ~strcmp(board,'empty');
+    bound = nnz(~strcmp(board,target) & ~strcmp(board,'empty'));
+    assert(result.is_solved && result.total_steps <= bound);
+    for k = 1:numel(result.steps)
+        before = locked;
+        cb = result.steps(k).cost_breakdown;
+        src = cb.current_pos; dst = cb.target_pos;
+        assert(src ~= dst && strcmp(board{src},cb.washer));
+        assert(~locked(src) && ~locked(dst),'Satisfied placement was moved.');
+        if ~strcmp(board{dst},'empty')
+            empties = find(strcmp(board,'empty'));
+            distance = abs(dst-empties);
+            [~,nearest] = min(min(distance,6-distance));
+            buffer = empties(nearest);
+            assert(strcmp(board{buffer},'empty'));
+            board{buffer} = board{dst}; board{dst} = 'empty';
+            assert(isequal(sort(board),sort(initial)));
+        end
+        assert(~strcmp(board{src},'empty') && strcmp(board{dst},'empty'));
+        board{dst} = board{src}; board{src} = 'empty';
+        locked = strcmp(board,target) & ~strcmp(board,'empty');
+        assert(all(locked(before)) && nnz(locked) > nnz(before));
+        assert(isequal(sort(board),sort(initial)));
+        assert(numel(result.steps(k).candidate_evaluations) == 6);
+    end
+    assert(isequal(board,target) && isequal(board,result.final_board));
+end
+
+function assert_solver_error(cfg,identifier)
+    caught = '';
+    try
+        evalc('washer_algorithm(cfg, ''LOW'');');
+    catch exception
+        caught = exception.identifier;
+    end
+    assert(strcmp(caught,identifier),'Expected %s, got %s.',identifier,caught);
 end

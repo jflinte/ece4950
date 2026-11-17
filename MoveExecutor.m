@@ -130,21 +130,24 @@ classdef MoveExecutor < handle
                 end
             end
 
-            % Final turntable alignment rotation:
-            % Align reference_washer in phys_board with its exact desired angle in final_def_board
-            ref_washer = solve_res.reference_washer;
-            ref_phys_slot = find(strcmp(phys_board, ref_washer), 1);
-            ref_desired_slot = find(strcmp(final_def_board, ref_washer), 1);
-
-            if ~isempty(ref_phys_slot) && ~isempty(ref_desired_slot)
-                current_world_ang = mod((ref_phys_slot - 1) * 60 + theta_offset, 360);
-                desired_world_ang = (ref_desired_slot - 1) * 60;
-                align_rot = MoveExecutor.shortest_rotation(desired_world_ang - current_world_ang);
-                [theta_offset, ~] = obj.rotate_and_align( ...
-                    phys_board, theta_offset, align_rot, bg_frame, obj.config.rotation_alignment);
-            else
-                error('MoveExecutor:FinalStateMismatch', 'Reference washer is missing from the final layout.');
+            % Match the complete layout: repeated colors do not identify a
+            % unique physical reference washer. Prefer the shortest remaining
+            % rotation, retaining ascending slot order for exact ties.
+            align_rot = NaN;
+            for shift = 0:(N-1)
+                if isequal(circshift(phys_board,shift),final_def_board)
+                    candidate_rot = MoveExecutor.shortest_rotation(shift*60-theta_offset);
+                    if isnan(align_rot) || abs(candidate_rot) < abs(align_rot)
+                        align_rot = candidate_rot;
+                    end
+                end
             end
+            if isnan(align_rot)
+                error('MoveExecutor:FinalStateMismatch', ...
+                    'Final physical layout cannot be rotated to the requested layout.');
+            end
+            [theta_offset, ~] = obj.rotate_and_align( ...
+                phys_board, theta_offset, align_rot, bg_frame, obj.config.rotation_alignment);
 
             % Final CV board read to confirm completed state
             obj.check_cancelled();
