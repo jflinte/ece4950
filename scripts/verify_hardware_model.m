@@ -1,6 +1,6 @@
 function report = verify_hardware_model()
 % Attempt host-only load/update/compile/simulation; never build or deploy.
-% The original model PreLoadFcn opens app in its default simulation mode.
+% Loading the repaired saved model does not launch app or initialize hardware.
 % All simulation mode changes below are in memory and discarded on close.
     root = fileparts(fileparts(mfilename('fullpath')));
     model = 'SpringMotorModel_1_';

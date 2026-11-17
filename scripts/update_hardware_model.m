@@ -1,6 +1,6 @@
 function update_hardware_model()
 % Reproduce issue #9 model edits using Simulink APIs; never deploys hardware.
-% Loading preserves/runs the model's existing PreLoadFcn (app, simulation UI).
+% Loading the repaired saved model does not launch app or initialize hardware.
     model = 'SpringMotorModel_1_';
     root = fileparts(fileparts(mfilename('fullpath')));
     assert(~bdIsLoaded(model), 'Close the model before running this standalone script.');
