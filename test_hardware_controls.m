@@ -111,6 +111,30 @@ function test_hardware_controls()
     assert(transport.read_parameter('Constant1') == 120.125);
     transport.write_parameter('Constant1',123.12345678901234);
     assert(str2double(model_params.Constant1) == 123.12345678901234);
+    % Initial +/-25 degree poses need opposite relative corrections. Trace
+    % fractional final corrections through the real transport serialization:
+    % camera/reference wrapping must never wrap the absolute motor target.
+    correction_cfg = ConfigManager('simulation');
+    correction_cfg.simulation = false;
+    correction_cfg.hardware_timing = struct('rotate_board_ms',0,'move_arm_ms',0);
+    correction_controller = BoardController([],correction_cfg,cam,transport);
+    for pose_sign = [-1 1]
+        initial_target = -pose_sign * 355.1234567890123;
+        model_params.Constant1 = sprintf('%.17g',initial_target);
+        corrections = -pose_sign * [10 10 4.75 0.25];
+        expected_target = initial_target;
+        for correction = corrections
+            correction_controller.rotate_board(correction);
+            expected_target = expected_target + correction;
+            actual_target = str2double(model_params.Constant1);
+            assert(actual_target == expected_target, ...
+                'Each fractional correction must preserve the absolute target without rounding.');
+            assert(correction_controller.command_log{end}.value == correction);
+        end
+        assert(abs(expected_target) > 360 && sign(expected_target) == -pose_sign, ...
+            'Positive and negative motor targets must remain unwrapped beyond a full turn.');
+        assert(sum(corrections) == -pose_sign * 25);
+    end
     model_params.ExtModeConnected = 'off'; before = model_params.Constant1;
     must_fail(@() transport.write_parameter('Constant1',1)); assert(strcmp(before,model_params.Constant1));
     fprintf('test_hardware_controls: all command assertions passed.\n');
