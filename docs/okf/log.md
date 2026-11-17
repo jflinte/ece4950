@@ -40,3 +40,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-17T18:38:38Z: Documented sticky solve cancellation on operator window closure, issued-command completion, retained arm/magnet state, and manual recovery (#24).
 
 - 2026-11-17T18:39:00Z: Document duplicate-color placement invariants and full-layout executor final rotation (#25)
+
+- 2026-11-17T23:32:03Z: Issue #20: saved explicit neutral board zero, arm ten, and magnet-off startup demands; normalize existing constants and add archive-only startup/controller regressions. Verified software contract only; physical bench acceptance and Encoder_arduino dependency remain outstanding.
