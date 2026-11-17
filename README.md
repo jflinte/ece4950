@@ -128,7 +128,7 @@ In synthetic mode, **CAPTURE BACKGROUND** renders an empty board without changin
 res = washer_algorithm('configs/washer_algorithm/config_template.json', 'HIGH');
 
 % Run automated test suites
-test_modular_backend;              % Modular OOP backend & simulation tests (Issue #5)
+test_modular_backend;              % Backend integration with explicit in-memory simulation calibration
 test_ui_and_linked_list;           % Unit and integration tests for Issue #3
 test_washer_algorithm;             % Solver regression tests
 runtests('test_image_processing'); % Computer vision tests
@@ -137,7 +137,7 @@ runtests('test_image_processing'); % Computer vision tests
 ## Backend of Application
 
 The backend uses a modular, object-oriented architecture:
-- **`configs/app/config_simulation.json` & `ConfigManager.m`**: JSON configuration schema and loader storing execution mode (`simulation` vs. live hardware), canonical washer RGB quantization values (`red: [160, 50, 35]`, `green: [100, 150, 140]`, `blue: [30, 50, 110]`, `yellow: [190, 160, 80]`, `black: [15, 15, 15]`), washer qualification bounds (`area_min`, `area_max`, `color_threshold`, `max_washers: 5`), CV pipeline parameters, simulation actuation timings (`rotate_board_ms: 300`, `move_arm_ms: 300`, `activate_magnet_ms: 10`), and synthetic board geometry.
+- **`configs/app/config_simulation.json` & `ConfigManager.m`**: JSON configuration schema and loader storing execution mode (`simulation` vs. live hardware), deployment-calibrated canonical washer RGB quantization values, washer qualification bounds (`area_min`, `area_max`, `color_threshold`, `max_washers: 5`), CV pipeline parameters, simulation actuation timings (`rotate_board_ms: 300`, `move_arm_ms: 300`, `activate_magnet_ms: 10`), and synthetic board geometry.
 - **`configs/washer_algorithm/` (`config_template.json`, `config_template2.json`)**: Washer rearrangement algorithm board configuration files.
 - **`GameState.m`**: Single source of truth for washer colors, board state, and circular linked list representations.
 - **`BoardController.m` (`rotate_board.m`, `activate_magnet.m`, `move_arm.m`)**: Hardware control interface and simulation turntable engine.

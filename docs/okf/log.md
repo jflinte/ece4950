@@ -40,3 +40,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-17T18:38:38Z: Documented sticky solve cancellation on operator window closure, issued-command completion, retained arm/magnet state, and manual recovery (#24).
 
 - 2026-11-17T18:39:00Z: Document duplicate-color placement invariants and full-layout executor final rotation (#25)
+
+- 2026-11-17T21:37:25Z: Issue #30: distinguish deliberate backend simulation fixtures from shipped deployment calibration and constructor defaults.
