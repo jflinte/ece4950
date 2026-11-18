@@ -440,6 +440,9 @@ classdef ConfigManager < handle
             if ~isstruct(source) || ~isscalar(source)
                 error('ConfigManager:InvalidRotationAlignment', 'rotation_alignment must be a scalar object.');
             end
+            if isfield(source,'fit_tolerance_deg')
+                alignment.fit_tolerance_deg = source.fit_tolerance_deg;
+            end
             fields = fieldnames(alignment);
             for k = 1:numel(fields)
                 name = fields{k};
@@ -452,6 +455,11 @@ classdef ConfigManager < handle
                 alignment.(name) = double(value);
             end
             a = alignment;
+            if isfield(a,'fit_tolerance_deg') && ...
+                    (a.fit_tolerance_deg <= 0 || a.fit_tolerance_deg >= a.association_limit_deg)
+                error('ConfigManager:InvalidRotationAlignment', ...
+                    'rotation_alignment.fit_tolerance_deg must be positive and below the association limit.');
+            end
             if a.tolerance_deg <= 0 || a.association_limit_deg <= a.tolerance_deg || ...
                     a.association_limit_deg >= 30 || a.max_corrections < 0 || ...
                     a.max_corrections ~= fix(a.max_corrections) || ...

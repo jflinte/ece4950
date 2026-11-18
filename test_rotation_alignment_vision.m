@@ -11,6 +11,8 @@ function testRawPoseAndWrap(t)
     verifyEqual(t,m.matched_count,3);
     verifyEqual(t,m.max_abs_residual_deg,.5,'AbsTol',1e-10);
     d(2).angle = 64;
+    verifyTrue(t,VisionSystem.estimate_alignment(d,expected,0,cfg.rotation_alignment).valid);
+    d(2).angle = 65;
     verifyFalse(t,VisionSystem.estimate_alignment(d,expected,0,cfg.rotation_alignment).valid);
 end
 
@@ -254,4 +256,46 @@ function testReadBoardAtTwentyFiveDegreesSupportsInitialAcquisition(t)
             verifyFalse(t,default_tracking.valid);
         end
     end
+end
+
+function testSharedOffsetRecoveryUsesTheFullColorLayout(t)
+    cfg = ConfigManager(struct());
+    expected = {'red','red','empty','blue','empty','empty'};
+    for offset = [-25,25]
+        d = struct('color_name',{'blue','red','red'}, ...
+            'angle',num2cell(mod([180,0,60]+359+offset,360)));
+        m = VisionSystem.estimate_alignment(d,expected,359,cfg.rotation_alignment,false,true);
+        verifyTrue(t,m.valid,m.reason);
+        verifyTrue(t,m.recovered);
+        verifyEqual(t,m.residual_deg,offset,'AbsTol',1e-10);
+        verifyEqual(t,m.mean_abs_residual_deg,25,'AbsTol',1e-10);
+        verifyEqual(t,m.matched_angles_deg,[539,359,419]);
+    end
+end
+
+function testSharedOffsetRecoveryRejectsInvalidAndAmbiguousLayouts(t)
+    cfg = ConfigManager(struct());
+    settings = cfg.rotation_alignment;
+    expected = {'red','red','empty','blue','empty','empty'};
+    d = struct('color_name',{'red','red','blue'},'angle',{25,85,205});
+    extra = [d struct('color_name','blue','angle',265)];
+    wrong_color = d; wrong_color(3).color_name = 'green';
+    displaced = d; displaced(3).angle = 215;
+    nonfinite = d; nonfinite(1).angle = NaN;
+    for invalid = {d(1:2),extra,wrong_color,displaced,nonfinite}
+        m = VisionSystem.estimate_alignment(invalid{1},expected,0,settings,false,true);
+        verifyFalse(t,m.valid);
+    end
+    for offset = [-31,-30,30,31]
+        shifted = struct('color_name',{'red','red','blue'}, ...
+            'angle',num2cell(mod([0,60,180]+offset,360)));
+        m = VisionSystem.estimate_alignment(shifted,expected,0,settings,false,true);
+        verifyFalse(t,m.valid);
+        verifySubstring(t,m.reason,'less than 30 degrees');
+    end
+    symmetric = {'red','empty','empty','red','empty','empty'};
+    d = struct('color_name',{'red','red'},'angle',{25,205});
+    m = VisionSystem.estimate_alignment(d,symmetric,0,settings,false,true);
+    verifyFalse(t,m.valid);
+    verifySubstring(t,m.reason,'Multiple board orientations');
 end

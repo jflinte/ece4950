@@ -19,11 +19,12 @@ classdef AlignmentTestRig < handle
         fail_rotation = false
         fail_rotation_number = Inf
         fail_capture_number = Inf
-        landmark_deviation_deg = 0
+        landmark_deviation_deg = zeros(1,6)
         acquisition_modes = []
         alignment_settings = struct('association_limit_deg',20,'tolerance_deg',2)
         fail_drop_verification = false
         stuck = false
+        correction_gain = 1
     end
     methods
         function frame = get_frame(obj, varargin)
@@ -42,6 +43,7 @@ classdef AlignmentTestRig < handle
             obj.event_log{end+1} = 'rotate';
             obj.rotations(end+1) = delta;
             if obj.stuck, return; end
+            if abs(delta) <= 20, delta = delta*obj.correction_gain; end
             bias = 0;
             if delta > 20, bias = obj.positive_error_deg; end
             if delta < -20, bias = obj.negative_error_deg; end
@@ -68,20 +70,16 @@ classdef AlignmentTestRig < handle
                 obj.colors{slot} = obj.held_washer; obj.held_washer = 'empty';
             end
         end
-        function m = measure_alignment(obj,frame,~,expected,nominal,initial_acquisition)
+        function m = measure_alignment(obj,frame,~,expected,nominal,initial_acquisition,allow_recovery)
             if nargin < 6, initial_acquisition = false; end
+            if nargin < 7, allow_recovery = false; end
             obj.acquisition_modes(end+1) = initial_acquisition;
             occupied = find(~strcmp(frame.colors,'empty'));
+            raw_angles = (occupied-1)*60 + frame.offset + obj.landmark_deviation_deg(occupied);
             washers = struct('color_name',frame.colors(occupied), ...
-                'angle',num2cell(mod((occupied-1)*60+frame.offset,360)));
-            if initial_acquisition
-                m = VisionSystem.estimate_alignment(washers,expected,nominal, ...
-                    obj.alignment_settings,true);
-            else
-                m = VisionSystem.estimate_alignment(washers,expected,nominal, ...
-                    obj.alignment_settings);
-            end
-            m.max_abs_residual_deg = m.max_abs_residual_deg + obj.landmark_deviation_deg;
+                'angle',num2cell(mod(raw_angles,360)));
+            m = VisionSystem.estimate_alignment(washers,expected,nominal, ...
+                obj.alignment_settings,initial_acquisition,allow_recovery);
             if obj.invalid_when_held && ~strcmp(obj.held_washer,'empty')
                 m.valid = false; m.reason = 'test mismatch';
             end

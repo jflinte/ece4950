@@ -12,10 +12,21 @@ function testDefaultsPartialAndCopy(t)
     verifyEqual(t, copy.rotation_alignment.positive_bias_deg, 1.25);
     for path = {'configs/app/config_main.json','configs/app/config_simulation.json'}
         raw = jsondecode(fileread(path{1}));
-        verifyEqual(t, raw.rotation_alignment.negative_bias_deg, 0);
         loaded = ConfigManager(path{1});
-        verifyEqual(t, loaded.rotation_alignment.tolerance_deg, 2);
+        verifyEqual(t, loaded.rotation_alignment.negative_bias_deg, raw.rotation_alignment.negative_bias_deg);
+        verifyEqual(t, loaded.rotation_alignment.tolerance_deg, raw.rotation_alignment.tolerance_deg);
     end
+end
+
+function testOptionalFitTolerance(t)
+    settings = struct('tolerance_deg',1,'fit_tolerance_deg',3);
+    cfg = ConfigManager(struct('rotation_alignment',settings));
+    verifyEqual(t,cfg.rotation_alignment.fit_tolerance_deg,3);
+    copy = ConfigManager(cfg);
+    verifyEqual(t,copy.rotation_alignment,cfg.rotation_alignment);
+    settings.fit_tolerance_deg = 0;
+    verifyError(t,@() ConfigManager(struct('rotation_alignment',settings)), ...
+        'ConfigManager:InvalidRotationAlignment');
 end
 
 function testRejectsInvalidAlignment(t)
