@@ -4,7 +4,7 @@
  * Code generation for Simulink model "SpringMotorModel_1_".
  *
  * Simulink Coder version                : 26.1 (R2026a) 20-Nov-2025
- * C source code generated on : Wed Nov 18 14:04:58 2026
+ * C source code generated on : Wed Nov 18 15:05:18 2026
  *
  * Note that the generated code is not dependent on this header file.
  * The file is used in cojuction with the automatic build procedure.

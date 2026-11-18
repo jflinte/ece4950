@@ -6,8 +6,8 @@
     "max_correction_deg": 10,
     "learning_rate": 0.2,
     "compensation_bound_deg": 10,
-    "positive_bias_deg": 1.7694972998354426,
-    "negative_bias_deg": -1.7390537867352092
+    "positive_bias_deg": -1.055175133358166,
+    "negative_bias_deg": -1.9487343236743411
   },
   "app_ui": {
     "enable_background_capture": true,
@@ -58,7 +58,7 @@
     "empty"
   ],
   "washer_qualification": {
-    "area_min": 3500,
+    "area_min": 3000,
     "area_max": 5000,
     "color_threshold": 400,
     "max_washers": 5
@@ -79,12 +79,13 @@
   },
   "hardware_timing": {
     "rotate_board_ms": 700,
-    "move_arm_ms": 1000
+    "move_arm_ms": 1000,
+    "activate_magnet_ms": 1000
   },
   "simulation_timing": {
     "rotate_board_ms": 500,
     "move_arm_ms": 600,
-    "activate_magnet_ms": 10
+    "activate_magnet_ms": 1000
   },
   "board_geometry": {
     "reference_axis_deg": 304,

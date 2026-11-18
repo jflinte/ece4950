@@ -437,8 +437,8 @@ classdef BoardController < handle
             delay_ms = 0;
             if obj.is_simulation
                 timing = obj.config.simulation_timing;
-            elseif strcmp(action, 'activate_magnet')
-                return;
+            %elseif strcmp(action, 'activate_magnet')
+                %return;
             else
                 timing = obj.config.hardware_timing;
             end
