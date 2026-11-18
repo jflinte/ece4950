@@ -1,13 +1,13 @@
 {
   "rotation_alignment": {
-    "tolerance_deg": 4,
+    "tolerance_deg": 7,
     "association_limit_deg": 20,
     "max_corrections": 4,
     "max_correction_deg": 10,
     "learning_rate": 0.2,
     "compensation_bound_deg": 10,
-    "positive_bias_deg": 2.4509097595887455,
-    "negative_bias_deg": -3.9886471906242029
+    "positive_bias_deg": 0.6360848178483699,
+    "negative_bias_deg": -0.834080111940843
   },
   "app_ui": {
     "enable_background_capture": true,
