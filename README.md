@@ -9,6 +9,10 @@
 
 Run cv_tuner('synthetic', 'configs/app/config_simulation.json') to calibrate using a specific JSON file; replace 'synthetic' with a camera object or name, or use [] for automatic camera selection. Edit the area, color-distance and IoU thresholds in the tuner. Select **Colors / Save** to open the RGB editor, then select **Save Config** in that window. Saving updates that file and retains its other configuration fields. Run cv_tuner('synthetic') without a config path to start from application defaults and create a new uniquely named JSON in configs/app/ on first save. Edited colors are used on the next **Read Image**.
 
+A scalar camera struct such as `struct('snapshot', @readCamera)` can also be passed as the first argument. Its callback takes no arguments and returns a real, finite, nonempty numeric RGB image. The tuner calls it once at startup and once per later acquisition.
+
+If the first snapshot fails, `cv_tuner:CameraDrop` reports that the tuner is showing a 480-by-640 synthetic placeholder for inspection. The tuner keeps retrying the supplied camera. If it recovers at that size, use **Capture Background** on a real empty board and run a fresh **Read Image** before moving the motor. Restart the tuner with a working camera to calibrate for a different resolution.
+
 ## Architecture
 - Initialize
     - UI

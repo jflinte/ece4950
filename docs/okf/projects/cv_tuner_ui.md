@@ -2,7 +2,7 @@
 type: "Project"
 title: "Computer Vision Tuner UI"
 description: "Interactive calibration and diagnostic application for real-time camera inspection, background capture, threshold tuning, and washer detection analysis."
-timestamp: "2026-11-17T23:34:41Z"
+timestamp: "2026-11-18T01:17:36Z"
 tags: ["cv-tuner", "matlab-app", "ui", "calibration", "washer-sorting", "inspection"]
 ---
 
@@ -108,8 +108,12 @@ Launch cv_tuner('synthetic', 'configs/app/config_simulation.json') to load a con
 
 ## Hardware Abstraction & Synthetic Mode
 
+A supplied webcam or camera object uses `snapshot(camera)`. A scalar camera struct such as `struct('snapshot', @readCamera)` uses a zero-argument callback. Both paths run once per acquisition at startup, on live ticks, and during **Capture Background** and **Read Image**. The tuner keeps the numeric class and pixels of each valid real, finite, nonempty RGB frame.
+
+A failed startup acquisition emits `cv_tuner:CameraDrop` and shows a 480-by-640 synthetic background for inspection. The tuner keeps retrying the same camera in live mode. A recovered frame must match the startup image size to preserve the image center and reference geometry. Restart with a working camera to recalibrate at a different size. The placeholder supports inspection only. After recovery, capture a real background and run a fresh real **Read Image** before using **Move Motor**.
+
 For offline development and headless testing without physical hardware:
-- `cv_tuner('synthetic')` initializes a simulated gameboard generator (`generate_synthetic_board`) rendering simulated washers with noise, lighting gradients, and board boundaries.
+- `cv_tuner('synthetic')` (or `cv_tuner('mock')`) initializes a simulated gameboard generator (`generate_synthetic_board`) rendering simulated washers with noise, lighting gradients, and board boundaries.
 - Graceful hardware detection automatically catches missing webcam hardware and falls back to synthetic mode without UI crash.
 - Clean lifecycle hooks ensure the video timer is stopped and deleted when the window is closed (`on_close`).
 
@@ -135,4 +139,4 @@ The live panel shares `BoardAlignmentOverlay` with the [operator interface](./op
 
 Accepted alignment delegates `rotate_board(-angle)` to the supplied controller, preserving relative correction sign, fractional unwrapped absolute targets, readiness checks before and after the configured settling wait, and issued-write failure bookkeeping. A failed settling check is reported as failure. These are software safeguards verified with injected transports and mock camera objects; they are not a physical calibration measurement.
 
-Camera resolution must match the startup image; restart the tuner after changing it so center/reference geometry is recalibrated. Read and background capture are unavailable while the tuner command settles. Commands issued by the explicit controller's owning app invalidate an earlier tuner detection; run Read Image again. Successful motion keeps the real empty-board reference while consuming the detection.
+Read and background capture are unavailable while the tuner command settles. Commands issued by the explicit controller's owning app invalidate an earlier tuner detection; run Read Image again. Successful motion keeps the real empty-board reference while consuming the detection.
