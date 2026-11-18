@@ -9,6 +9,16 @@ function test_hardware_controls()
     cfg.simulation_timing = struct('rotate_board_ms',0,'move_arm_ms',0,'activate_magnet_ms',0);
     cfg.simulation = false;
     cam = struct('snapshot', @() uint8(zeros(2,2,3)));
+    % The saved neutral demands match initial controller commanded state.
+    % Keep the nonzero-target accumulation fixture below independently.
+    params = struct('Constant1', 0, 'Constant2', 10, 'MagnetCommand', 0);
+    neutral = BoardController([], cfg, cam, backend);
+    assert(neutral.cumulative_rotation == 0 && params.Constant1 == 0);
+    assert(~neutral.is_magnet_on && params.MagnetCommand == 0);
+    assert(strcmp(neutral.arm_position, 'up') && neutral.arm_angle_deg == 10);
+    assert(params.Constant2 == 10);
+    assert(isequal(events, {'write:Constant2:10', 'wait:0.3'}));
+    events = {}; params = struct('Constant1', 120, 'Constant2', 0, 'MagnetCommand', 0);
     c = BoardController([], cfg, cam, backend);
     assert(params.Constant2 == cfg.arm_thresholds.up_deg);
     assert(isequal(events, {'write:Constant2:10', 'wait:0.3'}));
