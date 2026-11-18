@@ -19,6 +19,7 @@ function test_hardware_model()
     selector = byName('Constant');
     motorSetpoint = byName('Constant1');
     assert(strcmp(char(motorSetpoint.getAttribute('BlockType')), 'Constant'));
+    assert(strcmp(parameter(motorSetpoint, 'Value'), '0'), 'Board must default to zero degrees.');
     assert(strcmp(char(setpointSwitch.getAttribute('BlockType')), 'Switch'));
     assert(strcmp(parameter(setpointSwitch, 'Criteria'), 'u2 > Threshold'));
     threshold = parameter(setpointSwitch, 'Threshold');
