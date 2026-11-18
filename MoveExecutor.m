@@ -294,48 +294,66 @@ classdef MoveExecutor < handle
                 obj.check_cancelled();
                 theta_offset = mod(theta_offset + rotation,360);
                 measurement = obj.capture_alignment(phys_board, theta_offset, bg_frame, ...
-                    false, [phase ' after nominal rotation']);
+                    false, [phase ' after nominal rotation'], true);
                 move_error = MoveExecutor.shortest_rotation( ...
                     measurement.residual_deg - before.residual_deg);
                 learned = candidate.(key) - candidate.learning_rate * move_error;
                 limit = candidate.compensation_bound_deg;
                 candidate.(key) = max(-limit,min(limit,learned));
             end
+            corrections = 0;
+            reason = 'Correction limit reached.';
             for attempt = 0:candidate.max_corrections
                 obj.check_cancelled();
-                if measurement.max_abs_residual_deg <= candidate.tolerance_deg
-                    fprintf('[CV ALIGNMENT] Verified residual %.3f degrees (%d corrections).\n', ...
-                        measurement.residual_deg,attempt);
+                if ~measurement.recovered && measurement.mean_abs_residual_deg <= candidate.tolerance_deg
+                    fprintf('[CV ALIGNMENT] Verified average error %.3f degrees (%d corrections).\n', ...
+                        measurement.mean_abs_residual_deg,attempt);
                     return;
                 end
                 if attempt == candidate.max_corrections, break; end
+                if abs(measurement.residual_deg) <= eps(360)
+                    reason = 'Washer errors do not indicate a board rotation to correct.';
+                    break;
+                end
                 correction = max(-candidate.max_correction_deg, ...
                     min(candidate.max_correction_deg,-measurement.residual_deg));
                 obj.check_cancelled();
                 obj.board_controller.rotate_board(correction);
                 obj.check_cancelled();
                 obj.alignment_corrections = obj.alignment_corrections + 1;
+                corrections = attempt + 1;
+                previous = measurement;
                 measurement = obj.capture_alignment(phys_board, theta_offset, bg_frame, ...
-                    false, sprintf('%s after correction %d',phase,attempt+1));
+                    false, sprintf('%s after correction %d',phase,corrections), previous.recovered);
+                if measurement.recovered && ...
+                        abs(measurement.residual_deg) >= abs(previous.residual_deg) - eps(360)
+                    reason = sprintf('Shared-offset recovery did not converge (%.3f to %.3f degrees).', ...
+                        previous.residual_deg,measurement.residual_deg);
+                    break;
+                end
             end
             error('MoveExecutor:AlignmentFailed', ...
-                ['%s failed. Board remains outside %.3f degree tolerance after %d corrections ' ...
-                '(maximum %.3f degrees per correction). Largest absolute residual %.3f degrees. %s. %s'], ...
-                phase,candidate.tolerance_deg,candidate.max_corrections,candidate.max_correction_deg, ...
+                ['%s failed after %d corrections (maximum %.3f degrees per correction). %s ' ...
+                'Average absolute difference %.3f degrees, tolerance %.3f degrees. ' ...
+                'Board rotation estimate %.3f degrees, average fit deviation %.3f degrees, ' ...
+                'largest absolute difference %.3f degrees. %s. %s'], ...
+                phase,corrections,candidate.max_correction_deg,reason,measurement.mean_abs_residual_deg, ...
+                candidate.tolerance_deg,measurement.residual_deg,measurement.fit_error_deg, ...
                 measurement.max_abs_residual_deg,MoveExecutor.describe_expected_alignment(phys_board,theta_offset), ...
                 MoveExecutor.describe_measured_alignment(measurement));
         end
 
-        function measurement = capture_alignment(obj, phys_board, theta_offset, bg_frame, initial_acquisition, phase)
+        function measurement = capture_alignment(obj, phys_board, theta_offset, bg_frame, initial_acquisition, phase, allow_recovery)
             % Strict capture prevents a hardware camera failure from being
             % mistaken for a successful synthetic measurement.
             if nargin < 5, initial_acquisition = false; end
             if nargin < 6, phase = 'Board alignment'; end
+            if nargin < 7, allow_recovery = false; end
             context = sprintf('%s. %s',phase,MoveExecutor.describe_expected_alignment(phys_board,theta_offset));
             frame = obj.capture_phase_frame(context);
             try
                 measurement = obj.vision_system.measure_alignment( ...
-                    frame,bg_frame,phys_board,theta_offset,initial_acquisition);
+                    frame,bg_frame,phys_board,theta_offset,initial_acquisition,allow_recovery);
             catch cause
                 MoveExecutor.rethrow_with_context(cause,context);
             end

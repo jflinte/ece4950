@@ -181,14 +181,17 @@ classdef VisionSystem < handle
             end
         end
 
-        function measurement = measure_alignment(obj, frame, bg_frame, expected_colors, nominal_offset_deg, initial_acquisition)
+        function measurement = measure_alignment(obj, frame, bg_frame, expected_colors, nominal_offset_deg, initial_acquisition, allow_recovery)
             % MEASURE_ALIGNMENT Uses raw angles, never snapped occupancy, for pose.
             if nargin < 6
                 initial_acquisition = false;
             end
+            if nargin < 7
+                allow_recovery = false;
+            end
             [~, washers, ~, ~] = obj.read_board(frame, bg_frame, true);
             measurement = VisionSystem.estimate_alignment(washers, expected_colors, ...
-                nominal_offset_deg, obj.config.rotation_alignment, initial_acquisition);
+                nominal_offset_deg, obj.config.rotation_alignment, initial_acquisition, allow_recovery);
         end
 
         function [is_verified, detected_at_zero, slot_colors, valid_washers] = verify_slot_at_zero(obj, frame, bg_frame, expected_color, context_label)
@@ -305,7 +308,7 @@ classdef VisionSystem < handle
                 detected_text,target_label,target_text,difference_text);
         end
 
-        function measurement = estimate_alignment(washers, expected_colors, nominal_offset_deg, settings, initial_acquisition)
+        function measurement = estimate_alignment(washers, expected_colors, nominal_offset_deg, settings, initial_acquisition, allow_recovery)
             % ESTIMATE_ALIGNMENT Conservative one-to-one visible board matching.
             % expected_colors is indexed by physical slot. Positive residual
             % means the board is clockwise beyond its nominal orientation.
@@ -314,7 +317,11 @@ classdef VisionSystem < handle
             if nargin < 5
                 initial_acquisition = false;
             end
+            if nargin < 6
+                allow_recovery = false;
+            end
             measurement = struct('valid',false,'residual_deg',NaN,'max_abs_residual_deg',Inf, ...
+                'mean_abs_residual_deg',Inf,'fit_error_deg',NaN,'recovered',false, ...
                 'matched_count',0,'reason','','valid_washers',washers,'matched_angles_deg',[]);
             if ~islogical(initial_acquisition) || ~isscalar(initial_acquisition)
                 measurement.reason = 'Initial acquisition mode must be a logical scalar.';
@@ -336,59 +343,104 @@ classdef VisionSystem < handle
                 measurement.reason = 'Missing or unexpected visible washer.';
                 return;
             end
-            residuals = zeros(1,numel(occupied));
-            used = false(1,numel(washers));
-            matched_angles = nan(1,numel(washers));
-            expected_angles = (occupied-1)*60 + nominal_offset_deg;
-            for k = 1:numel(occupied)
-                candidates = [];
-                for j = 1:numel(washers)
-                    if ~isfield(washers,'angle') || ~isfield(washers,'color_name') || ...
-                            ~isnumeric(washers(j).angle) || ~isreal(washers(j).angle) || ...
-                            ~isscalar(washers(j).angle) || ~isfinite(washers(j).angle)
-                        measurement.reason = 'Invalid washer angle.';
-                        return;
-                    end
-                    delta = mod(washers(j).angle - expected_angles(k) + 180,360)-180;
-                    if initial_acquisition
-                        angle_matches = abs(delta) < 30;
-                    else
-                        angle_matches = abs(delta) <= settings.association_limit_deg;
-                    end
-                    if strcmp(washers(j).color_name,expected_colors{occupied(k)}) && ...
-                            angle_matches
-                        candidates(end+1) = j; %#ok<AGROW>
-                    end
-                end
-                if numel(candidates) ~= 1 || used(candidates(1))
-                    if initial_acquisition
-                        measurement.reason = ['Cannot acquire a unique board pose. ' ...
-                            'Recalibrate and READ BOARD before execution.'];
-                    else
-                        measurement.reason = 'Missing or ambiguous washer association.';
-                    end
-                    return;
-                end
-                j = candidates(1); used(j) = true;
-                matched_angles(j) = expected_angles(k);
-                residuals(k) = mod(washers(j).angle-expected_angles(k)+180,360)-180;
-            end
-            if ~all(used)
-                measurement.reason = 'Unexpected visible washer.';
+            if ~isfield(washers,'angle') || ~isfield(washers,'color_name')
+                measurement.reason = 'Invalid washer detection.';
                 return;
             end
+            for j = 1:numel(washers)
+                angle = washers(j).angle;
+                if ~isnumeric(angle) || ~isreal(angle) || ~isscalar(angle) || ~isfinite(angle)
+                    measurement.reason = 'Invalid washer angle.';
+                    return;
+                end
+            end
+            expected_angles = (occupied-1)*60 + nominal_offset_deg;
+            deltas = mod([washers.angle]-expected_angles(:)+180,360)-180;
+            same_color = false(size(deltas));
+            for k = 1:numel(occupied)
+                same_color(k,:) = strcmp({washers.color_name},expected_colors{occupied(k)});
+            end
+            fit_tolerance = settings.tolerance_deg;
+            if isfield(settings,'fit_tolerance_deg')
+                fit_tolerance = settings.fit_tolerance_deg;
+            end
+            if initial_acquisition
+                matches = same_color & abs(deltas) < 30;
+            else
+                matches = same_color & abs(deltas) <= settings.association_limit_deg;
+            end
+            if all(sum(matches,2) == 1) && all(sum(matches,1) == 1)
+                [assignment,~] = find(matches.');
+                assignment = assignment.';
+            elseif initial_acquisition
+                measurement.reason = ['Cannot acquire a unique board pose. ' ...
+                    'Recalibrate and READ BOARD before execution.'];
+                return;
+            elseif allow_recovery
+                [assignment,measurement.reason] = VisionSystem.recover_assignment( ...
+                    deltas,same_color,fit_tolerance);
+                if isempty(assignment)
+                    return;
+                end
+                measurement.recovered = true;
+            else
+                measurement.reason = 'Missing or ambiguous washer association.';
+                return;
+            end
+            matched_angles = nan(1,numel(washers));
+            matched_angles(assignment) = expected_angles;
             measurement.matched_angles_deg = matched_angles;
-            residual = atan2d(mean(sind(residuals)),mean(cosd(residuals)));
-            deviations = mod(residuals-residual+180,360)-180;
-            if any(abs(deviations) > settings.tolerance_deg)
+            residuals = deltas(sub2ind(size(deltas),1:numel(occupied),assignment));
+            [residual,deviations] = VisionSystem.alignment_fit(residuals);
+            measurement.fit_error_deg = mean(deviations);
+            if (initial_acquisition && any(deviations > settings.tolerance_deg)) || ...
+                    (~initial_acquisition && measurement.fit_error_deg > fit_tolerance)
                 measurement.reason = 'Visible washers disagree on board orientation.';
                 return;
             end
             measurement.valid = true;
             measurement.residual_deg = residual;
             measurement.max_abs_residual_deg = max(abs(residuals));
+            measurement.mean_abs_residual_deg = mean(abs(residuals));
             measurement.matched_count = numel(residuals);
             measurement.reason = 'Board orientation measured.';
+        end
+    end
+
+    methods (Static, Access = private)
+        function [assignment,reason] = recover_assignment(deltas,same_color,fit_tolerance)
+            % Enumerate the complete assignments on the six-slot board.
+            % Check uniqueness before applying the recovery range so a
+            % rotationally symmetric layout cannot alias to a nearby pose.
+            assignment = [];
+            reason = 'No consistent washer association for shared-offset recovery.';
+            slots = 1:size(deltas,1);
+            candidates = perms(slots);
+            for k = 1:size(candidates,1)
+                indices = sub2ind(size(deltas),slots,candidates(k,:));
+                if ~all(same_color(indices))
+                    continue;
+                end
+                [~,deviations] = VisionSystem.alignment_fit(deltas(indices));
+                if mean(deviations) > fit_tolerance
+                    continue;
+                end
+                if ~isempty(assignment)
+                    assignment = [];
+                    reason = 'Multiple board orientations fit shared-offset recovery.';
+                    return;
+                end
+                assignment = candidates(k,:);
+            end
+            if ~isempty(assignment) && any(abs(deltas(sub2ind(size(deltas),slots,assignment))) >= 30)
+                assignment = [];
+                reason = 'Shared-offset recovery requires all matched differences to be less than 30 degrees.';
+            end
+        end
+
+        function [residual,deviations] = alignment_fit(residuals)
+            residual = atan2d(mean(sind(residuals)),mean(cosd(residuals)));
+            deviations = abs(mod(residuals-residual+180,360)-180);
         end
     end
 end

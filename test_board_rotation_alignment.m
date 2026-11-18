@@ -96,16 +96,32 @@ function testInitialCorrectionCaptureFailureStopsBeforeTransfer(t)
     verifyEqual(t,cfg.rotation_alignment,original);
 end
 
-function testNominalMoveCannotReacquireLargeMotorError(t)
-    [ex,rig,~] = fixture(); rig.negative_error_deg = -25;
+function testNominalMoveRecoversBothSignsBeforeDescent(t)
+    [ex,rig,~] = fixture();
+    rig.negative_error_deg = -25; rig.positive_error_deg = 25;
     initial = rig.colors; desired = initial; desired([1,2]) = desired([2,1]);
     cb = struct('current_pos',2,'target_pos',1,'washer','red');
     res = struct('steps',struct('cost_breakdown',cb),'reference_washer','red');
-    verifyError(t,@() ex.execute_solution(res,initial,desired), ...
-        'MoveExecutor:AlignmentUnobservable');
-    verifyEqual(t,rig.rotations,-60,'AbsTol',1e-9);
+    report = ex.execute_solution(res,initial,desired);
+    verifyEqual(t,report.final_slot_colors,desired);
+    verifyEqual(t,rig.rotations,[-60,10,10,5,60,-10,-10,-5],'AbsTol',1e-9);
     verifyEqual(t,nnz(rig.acquisition_modes),1);
+    downs = find(strcmp(rig.event_log,'arm:down'));
+    turns = find(strcmp(rig.event_log,'rotate'));
+    verifyEqual(t,arrayfun(@(down) nnz(turns < down),downs),[4,8]);
+    for turn = turns
+        verifyEqual(t,rig.event_log(turn+(1:2)),{'capture','measure:valid'});
+    end
+end
+
+function testSharedOffsetRecoveryStopsWhenCorrectionDoesNotImprove(t)
+    [ex,rig,cfg] = fixture();
+    rig.negative_error_deg = -25; rig.correction_gain = 0;
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],rig.colors), ...
+        'MoveExecutor:AlignmentFailed');
+    verifyEqual(t,rig.rotations,[-60,10]);
     verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+    verifyEqual(t,cfg.rotation_alignment.negative_bias_deg,0);
 end
 
 function testRealSyntheticSolveCorrectsInitialTwentyFiveDegreeOffset(t)
@@ -326,14 +342,45 @@ function testRealSyntheticSolveFromTemplate(t)
     verifyGreaterThanOrEqual(t,report.alignment_checks,2*report.transfers_executed+1);
 end
 
-function testIndividualLandmarkToleranceGatesDescent(t)
-    [ex,rig,~] = fixture();
-    rig.colors = {'red','empty','blue','green','yellow','black'};
-    rig.offset_deg = 1.5; rig.landmark_deviation_deg = 1.5;
+function testAverageLandmarkErrorUsesConfiguredTolerance(t)
+    [ex,rig,cfg] = fixture();
+    rig.colors = {'red','empty','blue','green','empty','empty'};
+    rig.landmark_deviation_deg = [2.7,0,0,0,0,0];
+    cfg.rotation_alignment.max_corrections = 0;
+    cfg.rotation_alignment.tolerance_deg = 0.8;
+    verifyError(t,@() ex.perform_single_transfer(1,2,'red',0,[],rig.colors), ...
+        'MoveExecutor:AlignmentFailed');
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+    cfg.rotation_alignment.tolerance_deg = 1;
     ex.perform_single_transfer(1,2,'red',0,[],rig.colors);
     first_down = find(strcmp(rig.event_log,'arm:down'),1);
-    verifyTrue(t,any(strcmp(rig.event_log(1:first_down),'rotate')));
-    verifyEqual(t,rig.rotations(1),-1.5,'AbsTol',1e-9);
+    verifyNotEmpty(t,first_down);
+    verifyFalse(t,any(strcmp(rig.event_log(1:first_down),'rotate')));
+end
+
+function testOppositeLandmarkErrorsCannotCancelTheDescentCheck(t)
+    [ex,rig,cfg] = fixture();
+    rig.colors = {'red','empty','blue','empty','empty','empty'};
+    rig.landmark_deviation_deg = [-2,0,2,0,0,0];
+    cfg.rotation_alignment.tolerance_deg = 1;
+    verifyError(t,@() ex.perform_single_transfer(1,2,'red',0,[],rig.colors), ...
+        'MoveExecutor:AlignmentFailed');
+    verifyEmpty(t,rig.rotations);
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+end
+
+function testAmbiguousDropRecoveryRetainsRaisedArmAndHeldWasher(t)
+    [ex,rig,cfg] = fixture();
+    rig.colors = {'empty','red','blue','empty','empty','blue'};
+    rig.positive_error_deg = 25;
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],rig.colors), ...
+        'MoveExecutor:AlignmentUnobservable');
+    verifyEqual(t,rig.rotations,[-60,60]);
+    verifyEqual(t,nnz(strcmp(rig.event_log,'arm:down')),1);
+    verifyEqual(t,rig.arm_position,'up');
+    verifyTrue(t,rig.is_magnet_on);
+    verifyEqual(t,rig.held_washer,'red');
+    verifyEqual(t,cfg.rotation_alignment.positive_bias_deg,0);
 end
 
 function testCorrectionIsClippedAndReverified(t)
