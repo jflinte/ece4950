@@ -270,6 +270,7 @@ classdef GameState < handle
         function ll = to_circular_linked_list(config, angles, varargin)
             % TO_CIRCULAR_LINKED_LIST Converts various board configuration
             % representations into a standardized circular linked list struct.
+            % Detected-object structs may be scalar or arrays.
 
             if nargin < 2 || isempty(angles)
                 angles = [0, 60, 120, 180, 240, 300];
@@ -329,8 +330,8 @@ classdef GameState < handle
                     end
                 end
 
-            elseif isstruct(config) && ~isscalar(config)
-                % Struct array of detected objects
+            elseif isstruct(config)
+                % Scalar or array of detected objects
                 for k = 1:length(config)
                     item = config(k);
                     [c, ~] = GameState.parse_pair(item, 0);
