@@ -56,3 +56,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-17T23:32:03Z: Issue #20: saved explicit neutral board zero, arm ten, and magnet-off startup demands; normalize existing constants and add archive-only startup/controller regressions. Verified software contract only; physical bench acceptance and Encoder_arduino dependency remain outstanding.
 
 - 2026-11-17T23:35:04Z: Issue #26: documented implicit and empty-argument tuner saves preserving shared defaults, unique per-session files, and explicit-path updates.
+
+- 2026-11-18T01:18:23Z: Issue #21 corrected the saved magnet output to digital pin 11, normalized existing outputs, and added independent archive and isolated helper regressions.
