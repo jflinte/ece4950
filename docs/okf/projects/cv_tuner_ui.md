@@ -2,7 +2,7 @@
 type: "Project"
 title: "Computer Vision Tuner UI"
 description: "Interactive calibration and diagnostic application for real-time camera inspection, background capture, threshold tuning, and washer detection analysis."
-timestamp: "2026-11-16T14:10:20Z"
+timestamp: "2026-11-17T23:34:41Z"
 tags: ["cv-tuner", "matlab-app", "ui", "calibration", "washer-sorting", "inspection"]
 ---
 
@@ -102,7 +102,7 @@ Color swatches provide visual confirmation comparing the sensor's raw mean RGB c
 
 Launch cv_tuner('synthetic', 'configs/app/config_simulation.json') to load a configuration, or pass a camera name, object, or [] as the first argument. The area limits, color distance and IoU thresholds and canonical RGB references initialize from ConfigManager. Select **Colors / Save** in the tuner to open the separate RGB editor and save window. Edit RGB channels as integers from 0 to 255; the next **Read Image** uses the revised colors. Other CV pipeline settings come from the loaded configuration.
 
-**Save Config** writes the current thresholds and colors while retaining other configuration fields. Without a config argument, the tuner uses application defaults and creates a uniquely named JSON in configs/app/ on the first save; later saves update that file. Invalid RGB edits are rejected and save errors appear in the panel.
+**Save Config** writes the current thresholds and colors while retaining other configuration fields. With an omitted or empty second argument, the tuner loads application defaults while preserving the default file unchanged. The first save creates a uniquely named JSON in configs/app/; later saves in that session update the new file. A new implicit session creates another file on its first save. An explicit configuration path updates that configuration in place. Invalid RGB edits are rejected and save errors appear in the panel.
 
 ---
 

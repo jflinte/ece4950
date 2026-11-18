@@ -2,6 +2,124 @@
     tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+    % Save probes use copied source: cv_tuner saves beside mfilename.
+    sourceRoot = fileparts(mfilename('fullpath'));
+    fixture = tempname;
+    mkdir(fixture);
+    testCase.TestData.originalDirectory = pwd;
+    testCase.TestData.originalPath = path;
+    testCase.TestData.fixture = fixture;
+    files = dir(fullfile(sourceRoot, '*.m'));
+    for k = 1:numel(files)
+        copyfile(fullfile(sourceRoot, files(k).name), fixture);
+    end
+    copyfile(fullfile(sourceRoot, 'configs'), fullfile(fixture, 'configs'));
+    cd(fixture);
+    addpath(fixture, '-begin');
+    clear cv_tuner ConfigManager;
+    assertFixtureRuntime(testCase);
+    defaultPath = ConfigManager.default_config_path();
+    data = jsondecode(fileread(defaultPath));
+    data.extra_marker = 'implicit-preserve-me';
+    data.app_ui.deployment_marker = 'implicit-nested-field';
+    writeJson(defaultPath, data);
+end
+
+function teardownOnce(testCase)
+    close(findall(groot, 'Name', 'Computer Vision Tuner'));
+    cd(testCase.TestData.originalDirectory);
+    path(testCase.TestData.originalPath);
+    clear cv_tuner ConfigManager;
+    rmdir(testCase.TestData.fixture, 's');
+end
+
+function testImplicitSavePreservesDefaults(testCase)
+    exerciseImplicitSave(testCase, false);
+end
+
+function testEmptyConfigArgumentIsImplicit(testCase)
+    exerciseImplicitSave(testCase, true);
+end
+
+function exerciseImplicitSave(testCase, emptyArgument)
+    assertFixtureRuntime(testCase);
+    defaultPath = ConfigManager.default_config_path();
+    originalBytes = readBytes(defaultPath);
+    originalData = jsondecode(fileread(defaultPath));
+    appDirectory = fullfile(testCase.TestData.fixture, 'configs', 'app');
+    before = {dir(fullfile(appDirectory, '*.json')).name};
+    if emptyArgument
+        fig = cv_tuner('synthetic', []);
+    else
+        fig = cv_tuner('synthetic');
+    end
+    cleanupFigure = onCleanup(@() closeIfValid(fig));
+    openButton = findall(fig, 'Tag', 'openColors');
+    openButton.ButtonPushedFcn(openButton, []);
+    popup = findall(groot, 'Tag', 'cvTunerColors');
+    colors = findall(popup, 'Tag', 'canonicalColors');
+    colors.Data{1, 2} = 43;
+    colors.CellEditCallback(colors, []);
+    field = findall(fig, 'Tag', 'colorThreshold');
+    field.Value = 78;
+    reference = findall(fig, 'Tag', 'referenceAngle');
+    reference.Value = 75;
+    reference.ValueChangedFcn(reference, []);
+    saveButton = findall(popup, 'Tag', 'saveConfig');
+    assertFixtureRuntime(testCase);
+    saveButton.ButtonPushedFcn(saveButton, []);
+    verifyEqual(testCase, readBytes(defaultPath), originalBytes, ...
+        'Implicit first Save must preserve the default file bytes.');
+    after = {dir(fullfile(appDirectory, '*.json')).name};
+    created = setdiff(after, before);
+    assertNumElements(testCase, created, 1, ...
+        'Implicit first Save must create exactly one new JSON.');
+    savedPath = fullfile(appDirectory, created{1});
+    saved = jsondecode(fileread(savedPath));
+    verifyEqual(testCase, saved.canonical_colors.red(1), 43);
+    verifyEqual(testCase, saved.washer_qualification.color_threshold, 78);
+    verifyEqual(testCase, saved.board_geometry.reference_axis_deg, 75);
+    verifyEqual(testCase, saved.extra_marker, originalData.extra_marker);
+    verifyEqual(testCase, saved.app_ui, originalData.app_ui);
+    field.Value = 79;
+    assertFixtureRuntime(testCase);
+    saveButton.ButtonPushedFcn(saveButton, []);
+    repeated = {dir(fullfile(appDirectory, '*.json')).name};
+    verifyEqual(testCase, sort(repeated), sort(after));
+    saved = jsondecode(fileread(savedPath));
+    verifyEqual(testCase, saved.washer_qualification.color_threshold, 79);
+    close(fig);
+    fig2 = cv_tuner('synthetic');
+    cleanupSecond = onCleanup(@() closeIfValid(fig2));
+    openButton = findall(fig2, 'Tag', 'openColors');
+    openButton.ButtonPushedFcn(openButton, []);
+    popup = findall(groot, 'Tag', 'cvTunerColors');
+    saveButton = findall(popup, 'Tag', 'saveConfig');
+    assertFixtureRuntime(testCase);
+    saveButton.ButtonPushedFcn(saveButton, []);
+    nextSession = {dir(fullfile(appDirectory, '*.json')).name};
+    assertNumElements(testCase, setdiff(nextSession, after), 1);
+    verifyTrue(testCase, isfile(savedPath));
+    verifyEqual(testCase, readBytes(defaultPath), originalBytes);
+end
+
+function assertFixtureRuntime(testCase)
+    fixture = testCase.TestData.fixture;
+    assertEqual(testCase, which('cv_tuner'), fullfile(fixture, 'cv_tuner.m'));
+    assertEqual(testCase, which('ConfigManager'), fullfile(fixture, 'ConfigManager.m'));
+    [ok, attributes] = fileattrib(ConfigManager.default_config_path());
+    assertTrue(testCase, ok);
+    assertEqual(testCase, attributes.Name, ...
+        fullfile(fixture, 'configs', 'app', 'config_simulation.json'));
+end
+
+function bytes = readBytes(filename)
+    fid = fopen(filename, 'rb');
+    cleanup = onCleanup(@() fclose(fid));
+    bytes = fread(fid, Inf, '*uint8');
+end
+
 function testPopupLifecycle(testCase)
     fig = cv_tuner('synthetic');
     cleanupFigure = onCleanup(@() closeIfValid(fig)); %#ok<NASGU>
@@ -82,6 +200,7 @@ function testLoadsEditsAndSavesConfig(testCase)
     field = findall(fig, 'Tag', 'iouThreshold');
     field.Value = 0.4;
     saveButton = findall(popup, 'Tag', 'saveConfig');
+    assertFixtureRuntime(testCase);
     saveButton.ButtonPushedFcn(saveButton, []);
     saved = jsondecode(fileread(path));
     verifyEqual(testCase, saved.canonical_colors.red(:)', [42 22 33]);

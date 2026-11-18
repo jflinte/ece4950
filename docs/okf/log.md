@@ -42,3 +42,11 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-17T18:39:00Z: Document duplicate-color placement invariants and full-layout executor final rotation (#25)
 
 - 2026-11-17T21:37:25Z: Issue #30: distinguish deliberate backend simulation fixtures from shipped deployment calibration and constructor defaults.
+
+- 2026-11-17T21:52:23Z: Issue #28: preserve singleton detected-object normalization alongside existing detection arrays and board representations.
+
+- 2026-11-17T23:30:17Z: Issue #29: preserve numeric two-column board angles in either column order, reject malformed numeric angles explicitly, and retain empty numeric color cells beside explicit angles and existing nearest-slot/vector/UI contracts.
+
+- 2026-11-17T23:32:03Z: Issue #20: saved explicit neutral board zero, arm ten, and magnet-off startup demands; normalize existing constants and add archive-only startup/controller regressions. Verified software contract only; physical bench acceptance and Encoder_arduino dependency remain outstanding.
+
+- 2026-11-17T23:35:04Z: Issue #26: documented implicit and empty-argument tuner saves preserving shared defaults, unique per-session files, and explicit-path updates.

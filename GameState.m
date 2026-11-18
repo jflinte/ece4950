@@ -270,6 +270,7 @@ classdef GameState < handle
         function ll = to_circular_linked_list(config, angles, varargin)
             % TO_CIRCULAR_LINKED_LIST Converts various board configuration
             % representations into a standardized circular linked list struct.
+            % Detected-object structs may be scalar or arrays.
 
             if nargin < 2 || isempty(angles)
                 angles = [0, 60, 120, 180, 240, 300];
@@ -329,8 +330,8 @@ classdef GameState < handle
                     end
                 end
 
-            elseif isstruct(config) && ~isscalar(config)
-                % Struct array of detected objects
+            elseif isstruct(config)
+                % Scalar or array of detected objects
                 for k = 1:length(config)
                     item = config(k);
                     [c, ~] = GameState.parse_pair(item, 0);
@@ -361,12 +362,39 @@ classdef GameState < handle
                     end
 
                 elseif num_cols == 2
-                    % 2D table {angle, color} or {color, angle}
+                    % 2D table {angle, color} or {color, angle}.
+                    % Numeric angles must be real finite scalars; text keeps legacy parsing.
                     for r = 1:num_rows
                         val1 = config{r, 1};
                         val2 = config{r, 2};
-                        has_digits1 = ~isempty(regexp(char(val1), '\d+', 'once'));
-                        if has_digits1
+                        numeric_angle1 = isnumeric(val1);
+                        numeric_angle2 = isnumeric(val2);
+                        % Empty numeric colors yield to an explicit opposite angle.
+                        if numeric_angle1 && isempty(val1)
+                            numeric_angle1 = ~((numeric_angle2 && ~isempty(val2)) || ...
+                                ((ischar(val2) || isstring(val2)) && ...
+                                ~isempty(regexp(char(val2), '\d+', 'once'))));
+                        end
+                        if numeric_angle2 && isempty(val2)
+                            numeric_angle2 = ~((numeric_angle1 && ~isempty(val1)) || ...
+                                ((ischar(val1) || isstring(val1)) && ...
+                                ~isempty(regexp(char(val1), '\d+', 'once'))));
+                        end
+                        if numeric_angle1 || numeric_angle2
+                            if numeric_angle1
+                                ang = val1;
+                                color_value = val2;
+                            else
+                                ang = val2;
+                                color_value = val1;
+                            end
+                            if ~isreal(ang) || ~isscalar(ang) || ~isfinite(ang)
+                                error('GameState:InvalidAngle', ...
+                                    'Numeric board angles must be real finite scalars.');
+                            end
+                            ang = double(ang);
+                            [c, ~] = GameState.parse_pair(color_value, ang);
+                        elseif ~isempty(regexp(char(val1), '\d+', 'once'))
                             ang_digits = regexprep(char(val1), '[^0-9]', '');
                             ang = str2double(ang_digits);
                             [c, ~] = GameState.parse_pair(val2, ang);
