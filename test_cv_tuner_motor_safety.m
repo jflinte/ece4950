@@ -137,8 +137,113 @@ function test_cv_tuner_motor_safety()
     cam.frame = objects; push('Read Image (Run CV Pipeline)');
     close_during_wait = true; push('Move Motor to Selected Object Angle');
     assert(~isvalid(fig) && controller.command_log{end}.completed);
+    close_during_wait = false;
+    test_struct_camera_safety();
     BoardController.active_instance([]);
     fprintf('test_cv_tuner_motor_safety: all safety assertions passed.\n');
+
+    function test_struct_camera_safety()
+        struct_frame = bg;
+        struct_fail = true;
+        struct_hook = [];
+        struct_calls = 0;
+        timers_before = timerfindall;
+        fig = cv_tuner(struct('snapshot', @struct_snapshot), [], controller);
+        stream = setdiff(timerfindall, timers_before);
+        fixture_cleanup = onCleanup(@() close_struct_tuner(fig, stream));
+        stop(stream);
+        assert(isscalar(stream), 'The struct-camera tuner must have one timer');
+
+        commands_before = numel(controller.command_log);
+        events_before = numel(events);
+        struct_fail = false;
+        struct_frame = objects;
+        stream.TimerFcn(stream, []);
+        push('Read Image (Run CV Pipeline)');
+        assert_blocked('Live recovery and Read Image must leave the startup placeholder unauthorized');
+
+        struct_frame = bg;
+        push('Capture Background');
+        assert_blocked('Real recapture must require a fresh Read Image');
+        struct_frame = objects;
+        push('Read Image (Run CV Pipeline)');
+        assert_motor_enabled();
+        push('Move Motor to Selected Object Angle');
+        assert(numel(controller.command_log) == commands_before + 1 && ...
+            numel(events) == events_before + 2, 'Real recapture and read must authorize one command');
+        commands_before = numel(controller.command_log);
+        events_before = numel(events);
+
+        actions = {@() stream.TimerFcn(stream, []), ...
+            @() push('Read Image (Run CV Pipeline)'), @() push('Capture Background')};
+        for k = 1:numel(actions)
+            qualify();
+            struct_fail = true;
+            actions{k}();
+            struct_fail = false;
+            assert_blocked('A failed struct snapshot must consume prior authorization');
+            struct_frame = objects;
+            stream.TimerFcn(stream, []);
+            push('Read Image (Run CV Pipeline)');
+            assert_blocked('Camera recovery must still require real background recapture');
+        end
+
+        outer_actions = {'Capture Background', 'Read Image (Run CV Pipeline)'};
+        inner_actions = fliplr(outer_actions);
+        outer_frames = {bg, objects};
+        for k = 1:numel(outer_actions)
+            qualify();
+            inner_action = inner_actions{k};
+            struct_hook = @() fail_nested_snapshot(inner_action);
+            struct_frame = outer_frames{k};
+            calls_before = struct_calls;
+            push(outer_actions{k});
+            assert(struct_calls == calls_before + 2, 'Exercise both outer and nested snapshots');
+            assert_blocked('A nested snapshot failure must invalidate the outer acquisition');
+            struct_frame = objects;
+            push('Read Image (Run CV Pipeline)');
+            assert_blocked('A fresh read alone must not restore background provenance');
+        end
+        clear fixture_cleanup;
+
+        function frame = struct_snapshot()
+            struct_calls = struct_calls + 1;
+            if struct_fail
+                error('TunerTest:CameraDisconnected', 'struct camera disconnected');
+            end
+            frame = struct_frame;
+            hook = struct_hook;
+            struct_hook = [];
+            if ~isempty(hook), hook(); end
+        end
+
+        function fail_nested_snapshot(action)
+            struct_fail = true;
+            push(action);
+            struct_fail = false;
+        end
+
+        function qualify()
+            struct_frame = bg;
+            push('Capture Background');
+            struct_frame = objects;
+            push('Read Image (Run CV Pipeline)');
+            assert_motor_enabled();
+        end
+
+        function assert_motor_enabled()
+            button = findall(fig, 'Text', 'Move Motor to Selected Object Angle');
+            assert(strcmp(button.Enable, 'on'), 'Real camera fixture must qualify for motion');
+        end
+
+        function assert_blocked(reason)
+            button = findall(fig, 'Text', 'Move Motor to Selected Object Angle');
+            assert(strcmp(button.Enable, 'off'), reason);
+            push('Move Motor to Selected Object Angle');
+            assert(numel(controller.command_log) == commands_before && ...
+                numel(events) == events_before, reason);
+        end
+    end
 
     function push(text)
         button = findall(fig,'Text',text); assert(isscalar(button));
@@ -173,4 +278,10 @@ end
 
 function close_tuners()
     close(findall(groot,'Type','figure','Name','Computer Vision Tuner'));
+end
+
+function close_struct_tuner(fig, stream)
+    if isvalid(fig), close(fig); end
+    stream = stream(isvalid(stream));
+    if ~isempty(stream), delete(stream); end
 end

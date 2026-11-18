@@ -6,7 +6,7 @@ function varargout = cv_tuner(cam_input, config_path, board_controller)
 % Usage:
 %   cv_tuner                % Open CV Tuner (auto-detects webcam, fallback to synthetic)
 %   cv_tuner('synthetic')   % Open CV Tuner using the synthetic test board generator
-%   cv_tuner(cam_obj)       % Open CV Tuner with a custom webcam or camera struct
+%   cv_tuner(cam_obj)       % Use a camera object or a struct with a zero-arg snapshot callback
 %   cv_tuner('synthetic', config_path) % Load calibration from JSON
 %   fig = cv_tuner(...)     % Return figure handle
 %
@@ -98,11 +98,11 @@ function varargout = cv_tuner(cam_input, config_path, board_controller)
     % Acquire first frame
     if ~is_synthetic && ~isempty(cam)
         try
-            firstFrame = snapshot(cam);
-            validateattributes(firstFrame,{'numeric'},{'real','finite','nonempty'});
-            assert(ndims(firstFrame)==3 && size(firstFrame,3)==3);
+            firstFrame = capture_camera_frame(cam);
             background_real = true;
-        catch
+        catch ME
+            warning('cv_tuner:CameraDrop', ...
+                'Camera startup failed. Showing a synthetic placeholder while retrying the camera. %s', ME.message);
             firstFrame = generate_synthetic_board('background');
         end
     else
@@ -1128,18 +1128,7 @@ function varargout = cv_tuner(cam_input, config_path, board_controller)
         frame_real = false;
         if ~is_synthetic && ~isempty(cam)
             try
-                if isobject(cam)
-                    frame = snapshot(cam);
-                elseif isstruct(cam) && isfield(cam, 'snapshot') && isa(cam.snapshot, 'function_handle')
-                    frame = cam.snapshot();
-                else
-                    error('cv_tuner:CameraUnavailable','Unsupported camera interface.');
-                end
-                validateattributes(frame,{'numeric'},{'real','finite','nonempty'});
-                assert(ndims(frame)==3 && size(frame,3)==3,'Camera returned an invalid RGB frame.');
-                if size(frame,1) ~= img_height || size(frame,2) ~= img_width
-                    error('cv_tuner:ResolutionChanged','Camera resolution changed; restart the tuner to recalibrate.');
-                end
+                frame = capture_camera_frame(cam, [img_height, img_width, 3]);
                 frame_real = true;
                 return;
             catch ME
@@ -1304,4 +1293,21 @@ function varargout = cv_tuner(cam_input, config_path, board_controller)
         end
     end
 
+end
+
+function frame = capture_camera_frame(camera, expected_size)
+    if isobject(camera)
+        frame = snapshot(camera);
+    elseif isstruct(camera) && isscalar(camera) && isfield(camera, 'snapshot') && ...
+            isa(camera.snapshot, 'function_handle')
+        frame = camera.snapshot();
+    else
+        error('cv_tuner:CameraUnavailable', 'Unsupported camera interface.');
+    end
+
+    validateattributes(frame, {'numeric'}, {'real', 'finite', 'nonempty'});
+    assert(ndims(frame) == 3 && size(frame, 3) == 3, 'Camera returned an invalid RGB frame.');
+    if nargin > 1 && ~isequal(size(frame), expected_size)
+        error('cv_tuner:ResolutionChanged', 'Camera resolution changed; restart the tuner to recalibrate.');
+    end
 end
