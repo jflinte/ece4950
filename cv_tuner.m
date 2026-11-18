@@ -38,10 +38,11 @@ function varargout = cv_tuner(cam_input, config_path, board_controller)
     %% 1. INITIALIZE DATA & GAMESTATE
     if nargin < 2 || isempty(config_path)
         config = ConfigManager();
+        config_path = ''; % Load defaults without selecting them as the save destination.
     else
         config = ConfigManager(config_path);
+        config_path = config.config_file;
     end
-    config_path = config.config_file;
     [color_matrix, color_names] = config.get_color_matrix();
     saved_colors = color_matrix;
 

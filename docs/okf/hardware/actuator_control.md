@@ -25,6 +25,12 @@ Preserve fractional deltas: 359.5 degrees plus 1.25 becomes 360.75 degrees, and 
 
 `move_arm('up')` and `move_arm('down')` use `arm_thresholds.up_deg` and `arm_thresholds.down_deg`, defaulting to 10 and 98 degrees. Numeric input is an absolute servo angle; omitted input defaults up. Numeric commands equal to the configured endpoints have the same simulation pickup behavior as named commands. Intermediate angles do not count as down. Endpoints must be distinct finite scalar angles within 0–180 degrees.
 
+## Saved startup demands
+
+The saved constants explicitly command board `Constant1=0` degrees, arm `Constant2=10` degrees (up), and `MagnetCommand=0` (off). Selector zero routes the board constant through input 3 of `Switch`; selector one selects the manual dashboard input. These are software demands, not measured physical pose or homing. Workspace assignments in `InitFcn` do not override literal block values.
+
+`scripts/update_hardware_model.m` normalizes all three constants even when the blocks already exist. It uses supported Simulink APIs while stopped and disconnected, preserves existing output wiring and pin assignments, and saves without building or deploying. `test_hardware_model_startup` checks explicit archive values and selector routing without loading the model; controller integration tests check matching neutral state while retaining nonzero target accumulation coverage. Pin 11 remains the intended magnet contract; repair of the pre-existing saved pin 51 mismatch is tracked separately in issue #21.
+
 ## Connection and timing
 
 Rebuild and deploy the updated model before live operation. It must be loaded, running, and connected in external mode; camera readiness does not prove actuator readiness. Check readiness before each write and after settling. A failed command aborts the sequence; a successful parameter write followed by a lost connection cannot undo motion already issued.
