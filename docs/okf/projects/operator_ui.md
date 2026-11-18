@@ -68,6 +68,7 @@ Recapture after changing the lighting or camera position. The background is stor
 - Circular linked list state representations (`Initial LL` and `Final LL`) and solver step traces are printed directly to the MATLAB terminal (`fprintf`).
 - Failed board reads, alignment checks, pickup/drop verification, and final layout verification report the operation and available observed and expected state. The terminal includes colors, counts, relevant move steps and limits, observed and expected angles in degrees, and signed wrapped differences for matched angles. Missing measurements or associations are marked unavailable.
 - When `SOLVE BOARD` is pressed, the button immediately greys out (`BackgroundColor = [0.6, 0.6, 0.6]`), disables (`Enable = 'off'`), and changes text to `"SOLVING..."` while `washer_algorithm(cfg, 'HIGH')` executes, then restores automatically upon completion.
+- Below the configuration table, green text confirms verified execution and a scrollable red text area shows diagnostic paragraphs. The solve controls stay locked while the app captures and reads a fresh board frame at the end of a successful, incomplete, or failed attempt. A successful reread fills `CURRENT CONFIG` with the detected slots. A failed reread marks those slots `Not Read` and adds its diagnostic below any solve error. A successful solve clears `NEW CONFIG`. A failed solve keeps the target selections for diagnosis or retry.
 
 ---
 

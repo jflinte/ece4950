@@ -119,9 +119,10 @@ function test_ui_and_linked_list()
     assert(strcmp(fig.UserData.panel_right.Title, 'BOARD CONTROL'), ...
         sprintf('Expected right panel title "BOARD CONTROL", got "%s"', fig.UserData.panel_right.Title));
 
-    % Verify no redundant headers or on-screen LL/status labels exist inside panels
+    % Verify the solve label is the only label in the configuration panel.
     left_labels = findall(fig.UserData.panel_left, 'Type', 'uilabel');
-    assert(isempty(left_labels), 'Left panel should not contain Radial Position Table or Linked List uilabels');
+    assert(isscalar(left_labels) && isequal(left_labels, fig.UserData.solve_status), ...
+        'Left panel should contain only the solve status label');
 
     right_subpanels = findall(fig.UserData.panel_right, 'Type', 'uipanel');
     % panel_right itself is returned by findall, so check children panels
@@ -135,6 +136,13 @@ function test_ui_and_linked_list()
     % Verify 3-column table headers: POS, CURRENT CONFIG, NEW CONFIG
     uit = fig.UserData.table;
     assert(isvalid(uit), 'uitable handle is invalid');
+    status = fig.UserData.solve_status;
+    diagnostics_area = fig.UserData.solve_diagnostics;
+    assert(status.Position(2) + status.Position(4) <= uit.Position(2), 'Status must sit below the table');
+    assert(diagnostics_area.Position(2) + diagnostics_area.Position(4) <= status.Position(2), ...
+        'Error paragraphs must sit below the status');
+    assert(strcmp(diagnostics_area.Editable, 'off') && strcmp(diagnostics_area.Enable, 'on'), ...
+        'Error paragraphs must be readable without being editable');
     assert(isequal(reshape(uit.ColumnName, 1, []), {'POS', 'CURRENT CONFIG', 'NEW CONFIG'}), ...
         'Table columns must be POS, CURRENT CONFIG, NEW CONFIG');
     assert(size(uit.Data, 1) == 6 && size(uit.Data, 2) == 3, 'Table must be 6x3');
@@ -220,6 +228,8 @@ function test_ui_and_linked_list()
 
     % Load standard template matching config_template.json (color names only)
     fig.UserData.load_template_fn();
+    fig.UserData.configManager.simulation_timing = struct( ...
+        'rotate_board_ms', 0, 'move_arm_ms', 0, 'activate_magnet_ms', 0);
     assert(isequal(uit.Data(:, 2), {'empty'; 'yellow'; 'black'; 'red'; 'blue'; 'green'}), 'Template CURRENT mismatch');
     assert(isequal(uit.Data(:, 3), {'blue'; 'green'; 'black'; 'red'; 'empty'; 'yellow'}), 'Template NEW CONFIG mismatch');
 
@@ -247,7 +257,30 @@ function test_ui_and_linked_list()
     assert(gs_app.solve_result.is_solved == true, 'Solver failed to solve board');
     assert(gs_app.solve_result.total_steps == 3, 'Expected 3 steps');
     assert(gs_app.solve_result.total_cost == 23, 'Expected total cost 23');
+    assert(contains(term_out, '[READ BOARD] Detection complete'), 'Solve must reread the board');
+    assert(strcmp(fig.UserData.solve_status.Text, 'Board solved.'), 'Expected a visible success message');
+    assert(isequal(uit.Data(:, 2), {'blue'; 'green'; 'black'; 'red'; 'empty'; 'yellow'}), ...
+        'CURRENT CONFIG must reflect the observed solved board');
+    assert(all(strcmp(uit.Data(:, 3), 'Select Washer')), 'Successful solve must reset the target');
+    assert(strcmp(fig.UserData.solve_diagnostics.Visible, 'off'), 'Success should clear earlier errors');
 
+    tests_passed = tests_passed + 1;
+    fprintf('  -> PASSED\n\n');
+
+    %% Test 6: Failed solver attempt still refreshes the board
+    tests_run = tests_run + 1;
+    fprintf('[Test %d] Testing board refresh after a solver error...\n', tests_run);
+    fig.UserData.load_template_fn();
+    expected_current = uit.Data(:, 2);
+    uit.Data{1, 3} = 'green';
+    failed_target = uit.Data(:, 3);
+    term_out = evalc('fig.UserData.solve_board_fn();');
+    assert(contains(term_out, '[READ BOARD] Detection complete'), 'Failed solve must reread the board');
+    assert(isempty(fig.UserData.solve_status.Text), 'Failed solve must clear previous success');
+    diagnostics = strjoin(string(fig.UserData.solve_diagnostics.Value), newline);
+    assert(contains(diagnostics, 'washer_algorithm:ColorCountMismatch'), 'Expected the solver error in the UI');
+    assert(isequal(uit.Data(:, 2), expected_current), 'Reread must restore the observed current layout');
+    assert(isequal(uit.Data(:, 3), failed_target), 'Failed solve must preserve the target');
     tests_passed = tests_passed + 1;
     fprintf('  -> PASSED\n\n');
 

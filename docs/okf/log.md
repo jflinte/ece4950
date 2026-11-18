@@ -64,3 +64,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-18T21:59:10Z: Issue #42 documented arm-first startup zeroing, operator arm and alignment display settings, and board-read and solve diagnostics.
 
 - 2026-11-18T22:41:07Z: Issue #44 documented shared-offset recovery and configured average absolute alignment tolerance.
+
+- 2026-11-18T23:13:12Z: Document solve feedback and automatic board reread for issue #46

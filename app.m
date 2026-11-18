@@ -118,12 +118,18 @@ function varargout = app(cam_input)
         'ColumnEditable', col_editable, ...
         'ColumnWidth', {'1x', '2x', '3x'}, ...
         'RowName', [], ...
-        'Position', [15, 15, 420, 480], ...
+        'Position', [15, 285, 420, 210], ...
         'FontSize', 12, ...
         'Data', table_data);
 
     uit.CellSelectionCallback = @(~, event) table_cell_selected(event);
     uit.CellEditCallback      = @(~, event) table_cell_edited(event);
+
+    solve_status = uilabel(panel_left, 'Position', [15, 251, 420, 27], ...
+        'Text', '', 'FontWeight', 'bold', 'FontColor', [0.10, 0.42, 0.20]);
+    solve_diagnostics = uitextarea(panel_left, 'Position', [15, 15, 420, 230], ...
+        'Editable', 'off', 'Visible', 'off', 'FontColor', [0.65, 0.10, 0.12], ...
+        'BackgroundColor', [1, 1, 1], 'Tooltip', 'Board operation errors');
 
     %% 5. RIGHT PANE CONTROLS
     solve_in_progress = false;
@@ -224,6 +230,8 @@ function varargout = app(cam_input)
     fig.UserData.ax_video = ax_video;
     fig.UserData.btn_read = btn_read;
     fig.UserData.btn_solve = btn_solve;
+    fig.UserData.solve_status = solve_status;
+    fig.UserData.solve_diagnostics = solve_diagnostics;
     fig.UserData.btn_capture = btn_capture;
     fig.UserData.btn_arm = btn_arm;
     fig.UserData.capture_status = capture_status;
@@ -599,11 +607,16 @@ function varargout = app(cam_input)
     end
 
     function read_board()
+        if closing || ~isvalid(fig) || solve_in_progress, return; end
+        refresh_board(true);
+    end
+
+    function refresh_board(reset_target)
         % READ BOARD: Captures current frame, runs VisionSystem washer detection
-        % and qualification, overlays ONLY valid washers, errors on >= 6 washers,
-        % populates CURRENT CONFIG, and resets NEW CONFIG to "Select Washer".
+        % and qualification, overlays valid washers, and populates CURRENT CONFIG.
         fprintf('\n[READ BOARD] Capturing frame and running washer detection pipeline...\n');
         drawnow;
+        if closing || ~isvalid(fig), return; end
 
         draw_valid_washer_overlays([]);
         try
@@ -633,10 +646,9 @@ function varargout = app(cam_input)
         % Overlay only valid detected washers onto the video stream
         draw_valid_washer_overlays(valid_washers);
 
-        % Populate CURRENT CONFIG and reset NEW CONFIG to "Select Washer"
-        for k_slot = 1:6
-            uit.Data{k_slot, 2} = slot_colors{k_slot};
-            uit.Data{k_slot, 3} = 'Select Washer';
+        uit.Data(:, 2) = slot_colors(:);
+        if reset_target
+            uit.Data(:, 3) = repmat({'Select Washer'}, 6, 1);
         end
 
         update_new_config_dropdown([]);
@@ -718,15 +730,17 @@ function varargout = app(cam_input)
     end
 
     function solve_board()
-        % SOLVE BOARD: Validates board read and NEW CONFIG completion, solves move
-        % sequence with washer_algorithm, executes 0° piece movements and CV
-        % verification via MoveExecutor, prints total solve time, updates CURRENT CONFIG,
-        % and resets NEW CONFIG to "Select Washer".
+        % Plan, execute and verify the moves, then reread the observed board.
         if closing || ~isvalid(fig) || solve_in_progress || arm_command_in_progress, return; end
+        solve_status.Text = '';
+        solve_diagnostics.Value = {''};
+        solve_diagnostics.Visible = 'off';
         if ~isequal(boardController.arm_position, 'up')
-            fprintf(2, ['[SOLVE BOARD] Raise the arm before solving. ' ...
-                'Last successful arm angle %.3f degrees. Expected up at %.3f degrees.\n'], ...
+            msg = sprintf(['Raise the arm before solving. ' ...
+                'Last successful arm angle %.3f degrees. Expected up at %.3f degrees.'], ...
                 boardController.arm_angle_deg, config_mgr.arm_thresholds.up_deg);
+            fprintf(2, '[SOLVE BOARD] %s\n', msg);
+            show_solve_error(msg);
             return;
         end
         end_reference_drag();
@@ -734,6 +748,8 @@ function varargout = app(cam_input)
         refresh_arm_button();
         restore_btn = onCleanup(@() restore_solve_button());
         btn_capture.Enable = 'off';
+        btn_read.Enable = 'off';
+        uit.ColumnEditable = [false, false, false];
         btn_solve.Enable = 'off';
         btn_solve.Text = 'SOLVING...';
         btn_solve.BackgroundColor = [0.6, 0.6, 0.6];
@@ -751,6 +767,7 @@ function varargout = app(cam_input)
         if any(strcmpi(uit.Data(:, 2), 'Not Read'))
             msg = 'Cannot solve yet: please press READ BOARD to read the current board state first.';
             fprintf('\n[SOLVE BOARD] ALERT: %s\n', msg);
+            show_solve_error(msg);
             return;
         end
 
@@ -758,6 +775,7 @@ function varargout = app(cam_input)
         if any(strcmpi(uit.Data(:, 3), 'Select Washer')) || any(cellfun(@isempty, uit.Data(:, 3)))
             msg = 'Cannot solve yet: please finish selecting washers in NEW CONFIG.';
             fprintf('\n[SOLVE BOARD] ALERT: %s\n', msg);
+            show_solve_error(msg);
             return;
         end
 
@@ -767,19 +785,14 @@ function varargout = app(cam_input)
 
         total_solve_tic = tic;
 
-        % Synchronize latest table states and print linked lists to terminal
-        sync_all_and_update_ui(true);
-
-        % Ensure simulation board matches CURRENT CONFIG before moving pieces
-        if boardController.is_simulation
-            boardController.set_board_colors(uit.Data(:, 2)');
-        end
-
-        % Convert to solver config
-        cfg = gameState.to_algorithm_config();
-        solver_opts = struct('magnet_cost_per_activation', config_mgr.solver.magnet_cost_per_activation);
-
+        solved = false;
         try
+            sync_all_and_update_ui(true);
+            if boardController.is_simulation
+                boardController.set_board_colors(uit.Data(:, 2)');
+            end
+            cfg = gameState.to_algorithm_config();
+            solver_opts = struct('magnet_cost_per_activation', config_mgr.solver.magnet_cost_per_activation);
             res = washer_algorithm(cfg, config_mgr.solver.verbosity, solver_opts);
             gameState.solve_result = res;
             assignin('base', 'gameState', gameState);
@@ -804,13 +817,8 @@ function varargout = app(cam_input)
                 moveExecutor.check_cancelled();
                 gameState.solve_result.execution_report = exec_report;
 
-                % Update CURRENT CONFIG to the new board state and reset NEW CONFIG to "Select Washer"
-                for k_slot = 1:6
-                    uit.Data{k_slot, 2} = exec_report.final_slot_colors{k_slot};
-                    uit.Data{k_slot, 3} = 'Select Washer';
-                end
-                update_new_config_dropdown([]);
-                sync_all_and_update_ui(true);
+                solved = true;
+                solve_status.Text = 'Board solved.';
 
                 total_elapsed_s = toc(total_solve_tic);
                 fprintf('[SOLVE BOARD] Total Solve Time: %.4f s (%.2f ms)\n', ...
@@ -819,23 +827,48 @@ function varargout = app(cam_input)
                 total_elapsed_s = toc(total_solve_tic);
                 fprintf('[SOLVE BOARD] SOLVE INCOMPLETE. Cost: %d in %d steps (Elapsed: %.4f s).\n', ...
                     res.total_cost, res.total_steps, total_elapsed_s);
+                show_solve_error('Solve incomplete. The solver did not find a complete move sequence.');
             end
         catch ME
             if strcmp(ME.identifier, 'MoveExecutor:Cancelled')
                 fprintf('[SOLVE BOARD] Solve cancelled. Arm and magnet retained; manual recovery required.\n');
-            else
-                if startsWith(ME.identifier, 'BoardController:Camera')
-                    draw_valid_washer_overlays([]);
-                end
-                fprintf(2, '[SOLVE BOARD] Solver / Execution Error: %s (%s)\n', ME.message, ME.identifier);
+                return;
             end
+            msg = sprintf('Solver / Execution Error: %s (%s)', ME.message, ME.identifier);
+            fprintf(2, '[SOLVE BOARD] %s\n', msg);
+            if closing || ~isvalid(fig), return; end
+            show_solve_error(msg);
         end
+
+        try
+            refresh_board(solved);
+        catch ME
+            if closing || ~isvalid(fig), return; end
+            show_solve_error(sprintf('Board reread failed: %s (%s)', ME.message, ME.identifier));
+            uit.Data(:, 2) = repmat({'Not Read'}, 6, 1);
+            if solved
+                uit.Data(:, 3) = repmat({'Select Washer'}, 6, 1);
+            end
+            update_new_config_dropdown([]);
+            sync_all_and_update_ui(false);
+        end
+    end
+
+    function show_solve_error(message)
+        paragraphs = splitlines(string(message));
+        if strcmp(solve_diagnostics.Visible, 'on')
+            paragraphs = [string(solve_diagnostics.Value(:)); ""; paragraphs];
+        end
+        solve_diagnostics.Value = cellstr(paragraphs);
+        solve_diagnostics.Visible = 'on';
     end
 
     function restore_solve_button()
         solve_in_progress = false;
         if closing || ~isvalid(fig), return; end
         refresh_arm_button();
+        btn_read.Enable = 'on';
+        uit.ColumnEditable = col_editable;
         if isvalid(btn_capture)
             if config_mgr.app_ui.enable_background_capture
                 btn_capture.Enable = 'on';
