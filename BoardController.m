@@ -172,7 +172,7 @@ classdef BoardController < handle
                     obj.actuator.assert_ready();
                     current = obj.actuator.read_parameter('Constant1');
                     validateattributes(current, {'numeric'}, {'real','finite','scalar'});
-                    target = double(current) + angle_deg;
+                    target = double(current) - angle_deg;
                     validateattributes(target, {'numeric'}, {'real','finite','scalar'});
                 catch ME
                     obj.hardware_error('rotate_board', 'Constant1', ME);

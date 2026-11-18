@@ -7,9 +7,9 @@
  *
  * Code generation for model "SpringMotorModel_1_".
  *
- * Model version              : 25
+ * Model version              : 30
  * Simulink Coder version : 26.1 (R2026a) 20-Nov-2025
- * C source code generated on : Fri Nov 13 14:01:41 2026
+ * C source code generated on : Wed Nov 18 14:04:58 2026
  *
  * Target selection: ert.tlc
  * Note: GRT includes extra infrastructure and instrumentation for prototyping
@@ -279,7 +279,7 @@ struct P_SpringMotorModel_1__T_ {
   real_T MATLABSystem_SampleTime;      /* Expression: 0.001
                                         * Referenced by: '<S1>/MATLAB System'
                                         */
-  real_T Constant1_Value;              /* Expression: 225
+  real_T Constant1_Value;              /* Expression: 0
                                         * Referenced by: '<Root>/Constant1'
                                         */
   real_T desiredPosition_Value;        /* Expression: 0

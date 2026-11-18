@@ -1,13 +1,13 @@
 {
   "rotation_alignment": {
-    "tolerance_deg": 2,
+    "tolerance_deg": 5,
     "association_limit_deg": 20,
     "max_corrections": 3,
     "max_correction_deg": 10,
     "learning_rate": 0.2,
     "compensation_bound_deg": 10,
-    "positive_bias_deg": 0,
-    "negative_bias_deg": 0
+    "positive_bias_deg": 1.7694972998354426,
+    "negative_bias_deg": -1.7390537867352092
   },
   "app_ui": {
     "enable_background_capture": true,
@@ -60,7 +60,7 @@
   "washer_qualification": {
     "area_min": 3500,
     "area_max": 5000,
-    "color_threshold": 350,
+    "color_threshold": 400,
     "max_washers": 5
   },
   "cv_pipeline": {
@@ -75,11 +75,11 @@
   },
   "arm_thresholds": {
     "up_deg": 10,
-    "down_deg": 100
+    "down_deg": 105
   },
   "hardware_timing": {
-    "rotate_board_ms": 600,
-    "move_arm_ms": 800
+    "rotate_board_ms": 700,
+    "move_arm_ms": 1000
   },
   "simulation_timing": {
     "rotate_board_ms": 500,
@@ -87,7 +87,7 @@
     "activate_magnet_ms": 10
   },
   "board_geometry": {
-    "reference_axis_deg": 300,
+    "reference_axis_deg": 304,
     "angles": [
       0,
       60,
