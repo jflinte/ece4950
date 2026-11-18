@@ -1,4 +1,4 @@
-function varargout = cv_tuner(cam_input, config_path)
+function varargout = cv_tuner(cam_input, config_path, board_controller)
 % CV_TUNER Standalone Computer Vision Tuner & Calibration UI Application
 % =========================================================================
 % ECE 4950 - Milestone / Final Design CV Calibration Tool
@@ -63,6 +63,8 @@ function varargout = cv_tuner(cam_input, config_path)
     %% 2. HARDWARE / CAMERA INITIALIZATION
     cam = [];
     is_synthetic = false;
+    background_real = false;
+    if nargin < 3, board_controller = []; end
 
     if nargin >= 1 && ~isempty(cam_input)
         if ischar(cam_input) || isstring(cam_input)
@@ -97,8 +99,10 @@ function varargout = cv_tuner(cam_input, config_path)
     if ~is_synthetic && ~isempty(cam)
         try
             firstFrame = snapshot(cam);
+            validateattributes(firstFrame,{'numeric'},{'real','finite','nonempty'});
+            assert(ndims(firstFrame)==3 && size(firstFrame,3)==3);
+            background_real = true;
         catch
-            is_synthetic = true;
             firstFrame = generate_synthetic_board('background');
         end
     else
@@ -118,6 +122,11 @@ function varargout = cv_tuner(cam_input, config_path)
     current_frame = firstFrame;
     current_objects = [];
     selected_idx = 0;
+    detection_valid = false;
+    observation_epoch = 0;
+    detection_settings = {};
+    detection_command_count = -1;
+    motor_running = false;
     is_stream_paused = false;
 
     % Graphic overlay handles for ax_cv
@@ -259,19 +268,21 @@ function varargout = cv_tuner(cam_input, config_path)
 
     uilabel(pnl_tuning, 'Text', 'IoU Threshold:', 'Position', [225, 215, 100, 22]);
     num_iou = uieditfield(pnl_tuning, 'numeric', ...
-        'Value', config.cv_pipeline.iou_threshold, 'Tag', 'iouThreshold', 'Limits', [0, 1], 'Position', [330, 215, 80, 22]);
+        'Value', config.cv_pipeline.iou_threshold, 'Tag', 'iouThreshold', 'Limits', [0, 1], 'Position', [330, 215, 80, 22], ...
+        'ValueChangedFcn', @(~, ~) on_tuning_param_changed());
 
     % Motor alignment controls
     uilabel(pnl_tuning, 'Text', 'Motor Alignment (Simulink):', ...
         'FontWeight', 'bold', 'Position', [15, 175, 250, 22]);
 
-    uibutton(pnl_tuning, 'push', ...
+    btn_move_motor = uibutton(pnl_tuning, 'push', ...
+        'Enable', 'off', ...
         'Text', 'Move Motor to Selected Object Angle', ...
         'Position', [15, 142, 280, 30], ...
         'ButtonPushedFcn', @(~, ~) on_move_motor());
 
-    lbl_motor_status = uilabel(pnl_tuning, ...
-        'Text', 'Motor Status: Idle (Hardware standby)', ...
+    lbl_motor_status = uilabel(pnl_tuning, 'Tag', 'motorStatus', ...
+        'Text', 'Motor unavailable: fresh real background and detection required.', ...
         'Position', [15, 115, 415, 22]);
 
     lbl_pipe_summary = uilabel(pnl_tuning, ...
@@ -393,10 +404,13 @@ function varargout = cv_tuner(cam_input, config_path)
     % Figure lifecycle management
     fig.CloseRequestFcn = @(~, ~) cleanup();
 
+    update_motor_action();
+
     % Start timer
     try
         start(vidTimer);
     catch ME
+        acquisition_failed();
         warning('cv_tuner:TimerStart', 'Failed to start video timer: %s', ME.message);
     end
 
@@ -411,6 +425,9 @@ function varargout = cv_tuner(cam_input, config_path)
     %% 5. CALLBACKS & PIPELINE FUNCTIONS
 
     function on_reference_angle_changed()
+        detection_valid = false;
+        observation_epoch = observation_epoch + 1;
+        update_motor_action();
         angle = num_reference.Value;
         if ~isscalar(angle) || ~isreal(angle) || ~isfinite(angle)
             num_reference.Value = mod(ref_offset_deg,360);
@@ -454,6 +471,9 @@ function varargout = cv_tuner(cam_input, config_path)
     end
 
     function on_colors_changed(src, ~)
+        detection_valid = false;
+        observation_epoch = observation_epoch + 1;
+        update_motor_action();
         try
             values = cell2mat(src.Data(:, 2:4));
             if ~isnumeric(values) || ~isreal(values) || any(~isfinite(values(:))) || ...
@@ -526,14 +546,18 @@ function varargout = cv_tuner(cam_input, config_path)
     % Update Live Stream (Timer Callback)
     % ---------------------------------------------------------------------
     function update_live_stream()
-        if is_stream_paused, return; end
         if ~isvalid(fig) || ~isvalid(imgHandle_live), return; end
+        % Refresh stale readiness even while paused; preserve terminal status text.
+        if strcmp(btn_move_motor.Enable,'on') && ~isempty(motor_unavailable_reason())
+            update_motor_action();
+        end
+        if is_stream_paused, return; end
         try
             live_frame = get_active_frame('live');
             imgHandle_live.CData = live_frame;
             drawnow limitrate;
         catch
-            % Silently ignore transient capture dropouts
+            acquisition_failed();
         end
     end
 
@@ -555,14 +579,22 @@ function varargout = cv_tuner(cam_input, config_path)
     % Capture Background
     % ---------------------------------------------------------------------
     function on_capture_background()
+        if motor_running, update_motor_action(); return; end
+        detection_valid = false;
+        background_real = false;
+        observation_epoch = observation_epoch + 1;
+        update_motor_action();
+        capture_epoch = observation_epoch;
         try
-            frame = get_active_frame('background');
+            [frame, frame_real] = get_active_frame('background');
+            background_real = frame_real && capture_epoch == observation_epoch;
             gameState.images.image_background = frame;
             imgHandle_bg.CData = frame;
             time_str = char(datetime('now', 'Format', 'HH:mm:ss'));
             lbl_bg_status.Text = sprintf('Background: Captured (%s)', time_str);
             assignin('base', 'gameState', gameState);
         catch ME
+            acquisition_failed();
             warning('Capture Background error: %s', ME.message);
         end
     end
@@ -571,9 +603,19 @@ function varargout = cv_tuner(cam_input, config_path)
     % Read Image & Run Computer Vision Pipeline
     % ---------------------------------------------------------------------
     function on_read_image()
+        if motor_running, update_motor_action(); return; end
+        detection_valid = false;
+        observation_epoch = observation_epoch + 1;
+        update_motor_action();
+        read_epoch = observation_epoch;
+        read_settings = calibration_signature();
+        detection_command_count = -1;
+        if isa(board_controller,'BoardController') && isscalar(board_controller) && isvalid(board_controller)
+            detection_command_count = numel(board_controller.command_log);
+        end
         try
-            % Acquire current frame
-            frame = get_active_frame('objects');
+            % Provenance belongs to this acquisition, never the stream frame.
+            [frame, frame_real] = get_active_frame('objects');
             current_frame = frame;
             gameState.images.image_current = frame;
 
@@ -634,6 +676,8 @@ function varargout = cv_tuner(cam_input, config_path)
             % Render detection overlays (masks + centroids)
             render_cv_overlays();
 
+            detection_valid = frame_real && background_real && read_epoch == observation_epoch;
+            detection_settings = read_settings;
             % Update inspector metrics
             update_inspector();
 
@@ -643,6 +687,7 @@ function varargout = cv_tuner(cam_input, config_path)
                 time_str, length(current_objects));
 
         catch ME
+            acquisition_failed();
             err_msg = sprintf('Pipeline error: %s', ME.message);
             lbl_pipe_summary.Text = err_msg;
             warning('cv_tuner:ReadImage', '%s', err_msg);
@@ -867,6 +912,9 @@ function varargout = cv_tuner(cam_input, config_path)
     % Tuning Parameter Change Handler
     % ---------------------------------------------------------------------
     function on_tuning_param_changed()
+        detection_valid = false;
+        observation_epoch = observation_epoch + 1;
+        update_motor_action();
         refresh_object_list();
         update_inspector();
     end
@@ -888,6 +936,7 @@ function varargout = cv_tuner(cam_input, config_path)
     % Update Inspector Panel with Detailed Calibration Values
     % ---------------------------------------------------------------------
     function update_inspector()
+        update_motor_action();
         num_objs = length(current_objects);
         if selected_idx < 1 || selected_idx > num_objs
             % Clear inspector
@@ -985,52 +1034,117 @@ function varargout = cv_tuner(cam_input, config_path)
     % Motor Alignment Action (Simulink Integration)
     % ---------------------------------------------------------------------
     function on_move_motor()
-        if isempty(current_objects) || selected_idx < 1 || selected_idx > length(current_objects)
-            lbl_motor_status.Text = 'Motor Status: No object selected to align.';
-            lbl_motor_status.FontColor = [0.8, 0.4, 0];
+        % Enablement is advisory; direct callbacks must repeat authorization.
+        if ~isempty(motor_unavailable_reason())
+            update_motor_action();
             return;
         end
-
-        target_obj = current_objects(selected_idx);
-        target_angle = target_obj.angle;
-        modelName = 'SpringMotorModel_1_';
-
+        target_angle = current_objects(selected_idx).angle;
+        detection_valid = false;
+        observation_epoch = observation_epoch + 1;
+        motor_running = true;
+        update_motor_action();
         try
-            % Safely query current motor angle if model is open
-            try
-                angle_current = str2double(get_param([modelName, '/Constant1'], 'Value'));
-                angle_to_send = -target_angle + angle_current;
-            catch
-                angle_to_send = -target_angle;
+            board_controller.rotate_board(-target_angle);
+            if isvalid(fig)
+                lbl_motor_status.Text = 'Motor completed: Read Image again before another move.';
+                lbl_motor_status.FontColor = [0, 0.55, 0.1];
             end
-
-            set_param([modelName, '/Constant1'], 'Value', num2str(angle_to_send));
-            lbl_motor_status.Text = sprintf('Motor Status: Sent %.2f° to %s', angle_to_send, modelName);
-            lbl_motor_status.FontColor = [0, 0.55, 0.1];
-            fprintf('Motor command successfully sent: %.2f degrees.\n', angle_to_send);
-
         catch ME
-            lbl_motor_status.Text = sprintf('Motor Status: Offline / Model not loaded');
-            lbl_motor_status.FontColor = [0.75, 0.2, 0.2];
-            fprintf('Motor control notice: %s\n', ME.message);
+            background_real = false;
+            if isvalid(fig)
+                lbl_motor_status.Text = sprintf('Motor failed: %s', ME.message);
+                lbl_motor_status.FontColor = [0.75, 0.2, 0.2];
+            end
         end
+        % Frames acquired during settling must never authorize the next command.
+        detection_valid = false;
+        observation_epoch = observation_epoch + 1;
+        % Failed commands require recapture; successful motion consumes detection only.
+        motor_running = false;
+        if isvalid(fig), btn_move_motor.Enable = 'off'; end
+    end
+
+    function reason = motor_unavailable_reason()
+        reason = '';
+        if motor_running
+            reason = 'command settling';
+        elseif ~isa(board_controller,'BoardController') || ~isscalar(board_controller) || ...
+                ~isvalid(board_controller) || board_controller.is_simulation
+            reason = 'supply an existing live BoardController as the third argument';
+        elseif is_synthetic || ~background_real
+            reason = 'capture a real background, then Read Image';
+        elseif ~detection_valid || ~isequaln(detection_settings,calibration_signature())
+            reason = 'fresh real Read Image required';
+        elseif detection_command_count ~= numel(board_controller.command_log)
+            reason = 'controller moved since detection; Read Image again';
+        elseif isempty(current_objects) || ~isscalar(selected_idx) || ...
+                selected_idx < 1 || selected_idx > numel(current_objects) || selected_idx ~= fix(selected_idx)
+            reason = 'select a qualified object';
+        else
+            target_obj = current_objects(selected_idx);
+            values = {target_obj.angle,target_obj.area,target_obj.min_val};
+            for j = 1:numel(values)
+                value = values{j};
+                if ~isnumeric(value) || ~isreal(value) || ~isscalar(value) || ~isfinite(value)
+                    reason = 'selected object has invalid angle or qualification';
+                    return;
+                end
+            end
+            if ~evaluate_filter_pass(target_obj)
+                reason = 'selected object does not pass current qualification';
+            end
+        end
+    end
+
+    function update_motor_action()
+        if ~isvalid(fig), return; end
+        reason = motor_unavailable_reason();
+        if isempty(reason)
+            btn_move_motor.Enable = 'on';
+            lbl_motor_status.Text = 'Motor ready: qualified real observation selected.';
+        else
+            btn_move_motor.Enable = 'off';
+            lbl_motor_status.Text = ['Motor unavailable: ', reason];
+        end
+    end
+
+    function signature = calibration_signature()
+        signature = {num_area_min.Value,num_area_max.Value,num_color_thresh.Value, ...
+            num_iou.Value,ref_offset_deg,num_reference.Value,gameState.available_colors};
+    end
+
+    function acquisition_failed()
+        detection_valid = false;
+        background_real = false;
+        observation_epoch = observation_epoch + 1;
+        update_motor_action();
     end
 
     % ---------------------------------------------------------------------
     % Frame Acquisition Helper (Hardware or Synthetic)
     % ---------------------------------------------------------------------
-    function frame = get_active_frame(mode)
+    function [frame, frame_real] = get_active_frame(mode)
+        frame_real = false;
         if ~is_synthetic && ~isempty(cam)
             try
                 if isobject(cam)
                     frame = snapshot(cam);
-                    return;
                 elseif isstruct(cam) && isfield(cam, 'snapshot') && isa(cam.snapshot, 'function_handle')
                     frame = cam.snapshot();
-                    return;
+                else
+                    error('cv_tuner:CameraUnavailable','Unsupported camera interface.');
                 end
+                validateattributes(frame,{'numeric'},{'real','finite','nonempty'});
+                assert(ndims(frame)==3 && size(frame,3)==3,'Camera returned an invalid RGB frame.');
+                if size(frame,1) ~= img_height || size(frame,2) ~= img_width
+                    error('cv_tuner:ResolutionChanged','Camera resolution changed; restart the tuner to recalibrate.');
+                end
+                frame_real = true;
+                return;
             catch ME
-                warning('Camera stream drop: %s. Using synthetic board.', ME.message);
+                acquisition_failed();
+                warning('cv_tuner:CameraDrop','Camera stream drop: %s. Using synthetic board.', ME.message);
             end
         end
         frame = generate_synthetic_board(mode);
