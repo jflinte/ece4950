@@ -47,8 +47,9 @@ classdef BoardController < handle
     end
 
     methods
-        function obj = BoardController(game_state, config_mgr, cam_input, actuator)
+        function obj = BoardController(game_state, config_mgr, cam_input, actuator, reset_rotation_on_startup)
             % BOARDCONTROLLER Initializes hardware camera or simulation turntable.
+            % The optional startup reset commands an absolute zero target in live mode.
             if nargin >= 1 && ~isempty(game_state)
                 obj.game_state = game_state;
             else
@@ -100,6 +101,10 @@ classdef BoardController < handle
                 obj.randomize_board();
             else
                 obj.move_arm('up');
+                if nargin >= 5 && reset_rotation_on_startup
+                    delay_ms = obj.command_delay('rotate_board');
+                    obj.execute_live('reset_board_rotation', 0, 'Constant1', 0, delay_ms);
+                end
             end
 
             % Generate or capture initial background frame

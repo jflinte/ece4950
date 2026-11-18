@@ -73,7 +73,7 @@ function varargout = app(cam_input)
     assignin('base', 'gameState', gameState);
 
     %% 2. MODULAR BACKEND INITIALIZATION (BoardController, VisionSystem, MoveExecutor)
-    boardController = BoardController(gameState, config_mgr, cam_override);
+    boardController = BoardController(gameState, config_mgr, cam_override, [], true);
     visionSystem    = VisionSystem(gameState, config_mgr);
     moveExecutor    = MoveExecutor(boardController, visionSystem, gameState, config_mgr);
 
@@ -127,6 +127,7 @@ function varargout = app(cam_input)
 
     %% 5. RIGHT PANE CONTROLS
     solve_in_progress = false;
+    arm_command_in_progress = false;
     closing = false;
     reference_dragging = false;
     ax_video = uiaxes(panel_right, ...
@@ -166,6 +167,16 @@ function varargout = app(cam_input)
         'FontColor', [1, 1, 1], ...
         'Enable', 'on');
 
+    btn_arm = uibutton(panel_right, 'push', 'Tag', 'armToggle', ...
+        'Position', [345, 175, 105, 36], 'FontWeight', 'bold', ...
+        'ButtonPushedFcn', @(~, ~) toggle_arm());
+    if arm_toggle_enabled()
+        btn_capture.Position(3) = 320;
+    else
+        btn_arm.Visible = 'off';
+    end
+    refresh_arm_button();
+
     %% 6. CALLBACK ATTACHMENTS
     btn_read.ButtonPushedFcn  = @(~, ~) read_board();
     btn_solve.ButtonPushedFcn = @(~, ~) solve_board();
@@ -180,6 +191,8 @@ function varargout = app(cam_input)
     h_img = [];
     alignment = [];
     h_overlays = gobjects(0);
+    h_alignment_vector = gobjects(0);
+    detection_centers = zeros(0, 2);
 
     % Render initial live frame
     render_video_frame(boardController.get_frame());
@@ -212,6 +225,7 @@ function varargout = app(cam_input)
     fig.UserData.btn_read = btn_read;
     fig.UserData.btn_solve = btn_solve;
     fig.UserData.btn_capture = btn_capture;
+    fig.UserData.btn_arm = btn_arm;
     fig.UserData.capture_status = capture_status;
     fig.UserData.capture_background_fn = @capture_background;
     fig.UserData.start_reference_drag_fn = @start_reference_drag;
@@ -300,6 +314,7 @@ function varargout = app(cam_input)
         uit.Data(:,2) = repmat({'Not Read'},6,1);
         delete(h_overlays(isvalid(h_overlays)));
         h_overlays = gobjects(0);
+        draw_alignment_vector();
         sync_all_and_update_ui(false);
         fprintf('[ALIGNMENT] Reference angle: %.3f degrees\n',angle);
     end
@@ -513,8 +528,10 @@ function varargout = app(cam_input)
         if ~isvalid(ax_video), return; end
         delete(h_overlays(isvalid(h_overlays)));
         h_overlays = gobjects(0);
+        detection_centers = zeros(0, 2);
 
         if isempty(valid_washers)
+            draw_alignment_vector();
             return;
         end
 
@@ -540,13 +557,44 @@ function varargout = app(cam_input)
             new_overlays(overlay_count) = h_t;
         end
         h_overlays = new_overlays(1:overlay_count);
+        detection_centers = [[valid_washers.x].', [valid_washers.y].'];
+        draw_alignment_vector();
+    end
+
+    function draw_alignment_vector()
+        delete(h_alignment_vector(isvalid(h_alignment_vector)));
+        h_alignment_vector = gobjects(0);
+        if ~isfield(config_mgr.app_ui, 'enable_alignment_vector') || ...
+                ~config_mgr.app_ui.enable_alignment_vector || isempty(detection_centers)
+            return;
+        end
+
+        x = alignment.Reference.XData;
+        y = alignment.Reference.YData;
+        origin = [x(1), y(1)];
+        axis_vector = [diff(x), diff(y)];
+        offsets = detection_centers - origin;
+        radii = vecnorm(offsets, 2, 2);
+        eligible = all(isfinite(offsets), 2) & radii > 0;
+        if ~any(eligible), return; end
+        offsets = offsets(eligible, :);
+        [~, nearest] = max((offsets * axis_vector.') ./ radii(eligible));
+        offset = offsets(nearest, :);
+        arrow_origin = origin + offset;
+        fraction = max(0, min(1, (offset * axis_vector.') / sum(axis_vector.^2)));
+        vector = fraction * axis_vector - offset;
+        if norm(vector) < 1e-6, return; end
+        h_alignment_vector = quiver(ax_video, arrow_origin(1), arrow_origin(2), vector(1), vector(2), 0, ...
+            'Color', [0.65 0.75 0.79], 'LineWidth', 0.75, 'Tag', 'boardAlignmentVector', ...
+            'HitTest', 'off', 'PickableParts', 'none');
     end
 
     function update_stream_and_overlays(frame, valid_washers)
         render_video_frame(frame);
-        if nargin >= 2 && ~isempty(valid_washers)
+        if nargin >= 2
             draw_valid_washer_overlays(valid_washers);
         end
+        refresh_arm_button();
         drawnow;
     end
 
@@ -557,8 +605,16 @@ function varargout = app(cam_input)
         fprintf('\n[READ BOARD] Capturing frame and running washer detection pipeline...\n');
         drawnow;
 
-        frame = boardController.get_frame();
-        render_video_frame(frame);
+        draw_valid_washer_overlays([]);
+        try
+            frame = boardController.get_frame(true);
+            render_video_frame(frame);
+        catch ME
+            fprintf(2, ['[READ BOARD] %s (%s)\nExpected a fresh RGB board frame. ' ...
+                'Reference axis %.3f degrees. Detected angle unavailable.\n'], ...
+                ME.message, ME.identifier, config_mgr.board_geometry.reference_axis_deg);
+            rethrow(ME);
+        end
 
         if isempty(gameState.images) || ~isfield(gameState.images, 'image_background') || isempty(gameState.images.image_background)
             bg = boardController.background_frame;
@@ -567,7 +623,12 @@ function varargout = app(cam_input)
             bg = gameState.images.image_background;
         end
 
-        [slot_colors, valid_washers, ~, ~] = visionSystem.read_board(frame, bg, false);
+        try
+            [slot_colors, valid_washers, ~, ~] = visionSystem.read_board(frame, bg, false);
+        catch ME
+            fprintf(2, '[READ BOARD] %s (%s)\n', ME.message, ME.identifier);
+            rethrow(ME);
+        end
 
         % Overlay only valid detected washers onto the video stream
         draw_valid_washer_overlays(valid_washers);
@@ -604,6 +665,7 @@ function varargout = app(cam_input)
             % Commit both references only after acquisition and validation succeed.
             boardController.background_frame = candidate;
             gameState.images.image_background = candidate;
+            draw_valid_washer_overlays([]);
             capture_status.Text = 'Background captured for this session. Clear washers before recapturing.';
             capture_status.FontColor = [0.1, 0.45, 0.2];
         catch ME
@@ -612,14 +674,64 @@ function varargout = app(cam_input)
         end
     end
 
+    function toggle_arm()
+        if closing || ~isvalid(fig) || ~arm_toggle_enabled() || ...
+                solve_in_progress || arm_command_in_progress
+            return;
+        end
+        arm_command_in_progress = true;
+        restore_arm = onCleanup(@() finish_arm_command());
+        refresh_arm_button();
+        target = 'up';
+        if isequal(boardController.arm_position, 'up')
+            target = 'down';
+        end
+        try
+            boardController.move_arm(target);
+        catch ME
+            fprintf(2, '[ARM] Could not move %s from last successful angle %.3f degrees: %s (%s)\n', ...
+                target, boardController.arm_angle_deg, ME.message, ME.identifier);
+        end
+    end
+
+    function finish_arm_command()
+        arm_command_in_progress = false;
+        refresh_arm_button();
+    end
+
+    function refresh_arm_button()
+        if closing || ~isvalid(btn_arm), return; end
+        if isequal(boardController.arm_position, 'up')
+            btn_arm.Text = 'Lower Arm';
+        else
+            btn_arm.Text = 'Raise Arm';
+        end
+        if arm_toggle_enabled() && ~solve_in_progress && ~arm_command_in_progress
+            btn_arm.Enable = 'on';
+        else
+            btn_arm.Enable = 'off';
+        end
+    end
+
+    function enabled = arm_toggle_enabled()
+        enabled = isfield(config_mgr.app_ui, 'enable_arm_toggle') && config_mgr.app_ui.enable_arm_toggle;
+    end
+
     function solve_board()
         % SOLVE BOARD: Validates board read and NEW CONFIG completion, solves move
         % sequence with washer_algorithm, executes 0° piece movements and CV
         % verification via MoveExecutor, prints total solve time, updates CURRENT CONFIG,
         % and resets NEW CONFIG to "Select Washer".
-        if closing || ~isvalid(fig) || solve_in_progress, return; end
+        if closing || ~isvalid(fig) || solve_in_progress || arm_command_in_progress, return; end
+        if ~isequal(boardController.arm_position, 'up')
+            fprintf(2, ['[SOLVE BOARD] Raise the arm before solving. ' ...
+                'Last successful arm angle %.3f degrees. Expected up at %.3f degrees.\n'], ...
+                boardController.arm_angle_deg, config_mgr.arm_thresholds.up_deg);
+            return;
+        end
         end_reference_drag();
         solve_in_progress = true;
+        refresh_arm_button();
         restore_btn = onCleanup(@() restore_solve_button());
         btn_capture.Enable = 'off';
         btn_solve.Enable = 'off';
@@ -686,6 +798,7 @@ function varargout = app(cam_input)
                 end
 
                 % Execute physical/simulated moves via 0° station with step-by-step CV verification
+                draw_valid_washer_overlays([]);
                 exec_report = moveExecutor.execute_solution(res, uit.Data(:, 2), uit.Data(:, 3));
                 if closing || ~isvalid(fig), return; end
                 moveExecutor.check_cancelled();
@@ -711,7 +824,10 @@ function varargout = app(cam_input)
             if strcmp(ME.identifier, 'MoveExecutor:Cancelled')
                 fprintf('[SOLVE BOARD] Solve cancelled. Arm and magnet retained; manual recovery required.\n');
             else
-                fprintf('[SOLVE BOARD] Solver / Execution Error: %s\n', ME.message);
+                if startsWith(ME.identifier, 'BoardController:Camera')
+                    draw_valid_washer_overlays([]);
+                end
+                fprintf(2, '[SOLVE BOARD] Solver / Execution Error: %s (%s)\n', ME.message, ME.identifier);
             end
         end
     end
@@ -719,6 +835,7 @@ function varargout = app(cam_input)
     function restore_solve_button()
         solve_in_progress = false;
         if closing || ~isvalid(fig), return; end
+        refresh_arm_button();
         if isvalid(btn_capture)
             if config_mgr.app_ui.enable_background_capture
                 btn_capture.Enable = 'on';

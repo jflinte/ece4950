@@ -168,6 +168,45 @@ function testRetryExhaustionNeverLowers(t)
     verifyEqual(t,numel(rig.rotations),3);
 end
 
+function testExhaustedAlignmentReportsMeasuredAndExpectedAngles(t)
+    [ex,rig,~] = fixture();
+    rig.offset_deg = -7;
+    rig.stuck = true;
+    initial = rig.colors;
+    try
+        ex.execute_solution(struct('steps',[]),initial,initial);
+        assertFail(t,'Expected initial alignment to exhaust corrections.');
+    catch ME
+        assertEqual(t,ME.identifier,'MoveExecutor:AlignmentFailed');
+        verifySubstring(t,ME.message,'Initial alignment');
+        verifySubstring(t,ME.message,'after 3 corrections');
+        verifySubstring(t,ME.message,'tolerance');
+        verifySubstring(t,ME.message,'red detected angle 53.000 degrees');
+        verifySubstring(t,ME.message,'expected angle 60.000 degrees');
+        verifySubstring(t,ME.message,'signed difference -7.000 degrees');
+    end
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+end
+
+function testMissingLandmarkReportsUnmatchedDetections(t)
+    [ex,rig,~] = fixture();
+    initial = rig.colors;
+    rig.colors{2} = 'empty';
+    try
+        ex.execute_solution(struct('steps',[]),initial,initial);
+        assertFail(t,'Expected initial alignment to fail with a missing landmark.');
+    catch ME
+        assertEqual(t,ME.identifier,'MoveExecutor:AlignmentUnobservable');
+        verifySubstring(t,ME.message,'Initial alignment');
+        verifySubstring(t,ME.message,'4 qualified detections');
+        verifySubstring(t,ME.message,'blue detected angle 120.000 degrees');
+        verifySubstring(t,ME.message,'expected angle unavailable');
+        verifySubstring(t,ME.message,'signed difference unavailable');
+        verifySubstring(t,ME.message,'red at 60.000 degrees');
+    end
+    verifyEmpty(t,rig.rotations);
+end
+
 function testDropFailureRetainsMagnetAndDiscardsLearning(t)
     [ex,rig,cfg] = fixture(); rig.negative_error_deg = -4;
     rig.invalid_when_held = true;
@@ -233,6 +272,40 @@ function testFinalPoseCheckedAndDesiredColorsAsserted(t)
     verifyEqual(t,report.verifications_passed,0);
     bad = rig.colors; bad([2 3]) = bad([3 2]);
     verifyError(t,@() ex.execute_solution(res,rig.colors,bad),'MoveExecutor:FinalStateMismatch');
+end
+
+function testFinalLayoutReportsUniqueDesiredMatchesAndUnmatchedDuplicates(t)
+    cfg = ConfigManager(struct('simulation',true, ...
+        'simulation_timing',struct('rotate_board_ms',0,'move_arm_ms',0,'activate_magnet_ms',0)));
+    gs = GameState(cfg);
+    bc = BoardController(gs,cfg);
+    vs = VisionSystem(gs,cfg);
+    ex = MoveExecutor(bc,vs,gs,cfg);
+    expected = {'red','red','empty','blue','empty','green'};
+    bc.set_board_colors(expected);
+    capture_number = 0;
+    ex.frame_update_callback = @change_before_final_read;
+
+    try
+        ex.execute_solution(struct('steps',[]),expected,expected);
+        assertFail(t,'Expected a final layout mismatch.');
+    catch ME
+        assertEqual(t,ME.identifier,'MoveExecutor:FinalStateMismatch');
+        verifySubstring(t,ME.message,'Final layout verification');
+        verifySubstring(t,ME.message,'Observed snapped slots: red at 0.000 degrees, blue at 60.000 degrees');
+        verifyMatches(t,ME.message,'blue detected angle \d+\.\d+ degrees, expected angle 180\.000 degrees, signed difference -');
+        verifyMatches(t,ME.message,'red detected angle \d+\.\d+ degrees, expected angle unavailable, signed difference unavailable');
+        verifySubstring(t,ME.message,'snapped slot reference angle 60.000 degrees');
+    end
+
+    function change_before_final_read(~,~)
+        capture_number = capture_number + 1;
+        if capture_number == 2
+            observed = expected;
+            observed([2 4]) = observed([4 2]);
+            bc.set_board_colors(observed);
+        end
+    end
 end
 
 function testRealSyntheticSolveFromTemplate(t)

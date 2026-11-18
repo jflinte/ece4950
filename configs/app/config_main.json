@@ -11,7 +11,9 @@
   },
   "app_ui": {
     "enable_background_capture": true,
-    "enable_reference_drag": true
+    "enable_reference_drag": true,
+    "enable_arm_toggle": true,
+    "enable_alignment_vector": true
   },
   "execution_mode": "hardware",
   "simulation": false,
