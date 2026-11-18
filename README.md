@@ -104,7 +104,7 @@ The operator UI (`app.m`) implements a simplified two-panel layout based on `exa
   - **Middle Column (`CURRENT CONFIG`)**: Current detected washer colors (`red`, `green`, `blue`, `yellow`, `black`, `empty`), populated from the camera or synthetic turntable via `READ BOARD`.
   - **Right Column (`NEW CONFIG`)**: Initially displays `"Select Washer"` in each row. Hovering over or clicking a cell presents a dynamically allocated dropdown of remaining available colors (determined from the original colors in `CURRENT CONFIG`, defaulting to `red`, `green`, `blue`, `yellow`, `black`, `empty`, minus colors already used in `NEW CONFIG`). When the remaining unassigned slots become deterministic (e.g., 1 remaining color for the last slot, or 2 identical colors for the last 2 slots), the remaining entries autofill automatically.
 - **Right Panel (`BOARD CONTROL`)**:
-  - Live camera stream (or synthetic turntable) with reference alignment overlay, `CAPTURE BACKGROUND`, `READ BOARD`, and `SOLVE BOARD` buttons, plus capture instructions/status.
+  - Live camera stream (or synthetic turntable) with reference and washer overlays, **CAPTURE BACKGROUND**, **READ BOARD**, **SOLVE BOARD**, and an optional **Lower Arm** or **Raise Arm** button.
   - While the board is being solved, `SOLVE BOARD` greys out and switches text to `SOLVING...` for visual feedback.
   - Circular linked list state representations and step-by-step solver progress are printed directly to the MATLAB terminal.
 
@@ -184,6 +184,8 @@ The model requires the Arduino Simulink support package and the custom `Encoder_
 
 The saved board startup demand is `Constant1=0` degrees, the arm startup demand is `Constant2=10` degrees (up), and the magnet startup demand is `MagnetCommand=0` (off). These are software demands. Use `test_hardware_model_startup` to verify the values and selector routing, and `test_hardware_model_magnet_pin` to verify pin 11 and the `MagnetCommand` wire. Both tests read the saved archive directly. While the model is stopped and disconnected, `scripts/update_hardware_model.m` reapplies these values and enforces pin 11 on existing magnet outputs.
 
+When the live app opens, it raises the arm, requests an absolute 0° board target using `Constant1`, waits for settling, and then captures the initial background. Startup stops before capture if an actuator command fails. The target uses the controller's current encoder reference. Simulation starts at 0° with randomized washer placement.
+
 Board targets accumulate without wrapping: if `Constant1` is 120 degrees, requests of +60 and -30 write 180 and 150 degrees. The solver continues to use relative rotations. The servo remains on pin 9; the new magnet signal requires rebuilding and deploying the model.
 
 Fractional corrections also accumulate without rounding or wrapping: a target of 359.5 degrees plus 1.25 becomes 360.75 degrees. The camera reference and wrapped vision angles do not reset this absolute commanded target, including when reference calibration crosses 0/360 degrees.
@@ -199,7 +201,7 @@ Arm endpoints must be distinct angles within 0–180 degrees. Hardware delays ar
 
 See [Actuator Hardware Control](docs/okf/hardware/actuator_control.md) for the interface and bench verification checklist.
 
-Once a piece has been picked up or moved, the computer vision system should read the board to verify that the board state is as it is expected (i.e. if you pick up red, it should now say empty; if you set down blue, it should now say blue). Errors should be displayed in terminal, and program should be stopped. 
+The executor verifies washer occupancy after pickup and drop-off and stops on a failed check. The MATLAB terminal identifies failed board reads and solve stages with available observed and expected washer colors, layouts, counts, and alignment limits. Angles are reported in degrees, with a signed wrapped difference where a match is known. Unavailable angles or associations are marked explicitly.
 
 ### Testing
 Because the physical board is currently not connected, replace the video stream and functions that adjust board with simulation (configured via `config_simulation.json`). The simulation has an empty board for the background image and places the default washers (`red`, `black`, `yellow`, `green`, `blue`, `empty`) in random configuration. Moving the board, as stated in [Moving Pieces](#moving-pieces), updates the simulation dynamically.
@@ -211,16 +213,22 @@ Both UIs draw a green radial reference and translucent slot notches labeled with
 
 In `cv_tuner`, edit **Ref (deg)** to adjust the same reference without dragging. Cached detection angles and the inspector update immediately. Use **Colors / Save → Save Config** to persist the angle. Angles use x-right/y-down image coordinates: the reference endpoint is `[cx+r*cosd(ref), cy-r*sind(ref)]`, and slot `a` lies in direction `a-ref`.
 
-For a deployment configuration, independently disable operator calibration controls:
+Each `app_ui` option can be set independently in a deployment configuration.
 
 ```json
 "app_ui": {
   "enable_background_capture": false,
-  "enable_reference_drag": false
+  "enable_reference_drag": false,
+  "enable_arm_toggle": false,
+  "enable_alignment_vector": false
 }
 ```
 
-These fields accept JSON booleans and default to `true` when omitted. The supplied configs enable both for fine-tuning. Setting capture to `false` hides and guards the app's background-capture button; setting drag to `false` keeps the reference visible and fixed. These options apply to `app`; the separate tuner retains calibration controls and preserves deployment settings when saving. Background acquisition at startup is unchanged, and backgrounds are still session-only. To ship a tuned reference, save its angle to the deployment JSON and disable dragging there.
+All four fields accept JSON booleans and are enabled in both supplied app configs. If omitted, capture and reference drag default to `true`, and the arm toggle and alignment vector default to `false`. Disabling capture hides the manual capture button. Disabling drag keeps the reference visible and fixed. The separate tuner retains its calibration controls and preserves deployment settings when saving. Background images are session-only.
+
+The arm button requests the opposite endpoint from the last successful manual or solver arm command. It offers **Raise Arm** from an intermediate servo angle, keeps its label after a failed manual command, and is unavailable during a solve. Raise the arm before selecting **SOLVE BOARD**.
+
+The alignment vector is a faint arrow from the qualified washer nearest 0° to its nearest point on the displayed reference segment. It uses the detections from the latest board read or alignment check, updates as the reference is dragged, and clears with the detection overlays when the background changes.
 
 ### Closed-loop board alignment
 

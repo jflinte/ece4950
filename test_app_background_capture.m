@@ -107,6 +107,7 @@ function testSolveGuardAndRestoration(testCase)
     verifyEqual(testCase, bc.background_frame, old);
     verifyEqual(testCase, char(fig.UserData.btn_capture.Enable), 'on');
     verifyEqual(testCase, char(fig.UserData.btn_solve.Enable), 'on');
+    verifyEqual(testCase, char(fig.UserData.btn_arm.Enable), 'on');
     fig.UserData.load_template_fn();
     % Strict initial pose capture fails before any hardware command can run.
     camera = bc.cam;
@@ -127,10 +128,84 @@ function testSolveGuardAndRestoration(testCase)
     function attemptCapture(varargin)
         attempts = attempts + 1;
         verifyEqual(testCase, char(fig.UserData.btn_capture.Enable), 'off');
+        arm = fig.UserData.btn_arm;
+        verifyEqual(testCase, char(arm.Enable), 'off');
+        command_count = numel(bc.command_log);
+        arm.ButtonPushedFcn(arm, []);
+        verifyNumElements(testCase, bc.command_log, command_count);
         fig.UserData.capture_background_fn(); % Direct invocation must also be guarded.
         verifyTrue(testCase, contains(lower(fig.UserData.capture_status.Text), 'solv'));
         verifyEqual(testCase, bc.background_frame, old);
     end
+end
+
+function testArmToggleTracksSuccessfulCommands(testCase)
+    fig = testCase.TestData.fig; bc = testCase.TestData.bc;
+    cfg = fig.UserData.configManager;
+    cfg.simulation_timing.move_arm_ms = 0;
+    button = fig.UserData.btn_arm;
+    verifyEqual(testCase, char(button.Visible), 'on');
+    verifyEqual(testCase, button.Text, 'Lower Arm');
+    button.ButtonPushedFcn(button, []);
+    verifyEqual(testCase, bc.arm_position, 'down');
+    verifyEqual(testCase, button.Text, 'Raise Arm');
+    fig.UserData.load_template_fn();
+    commands = bc.command_log;
+    output = evalc('fig.UserData.solve_board_fn();');
+    verifyTrue(testCase, contains(output, 'Raise the arm before solving'));
+    verifyEqual(testCase, bc.command_log, commands);
+    button.ButtonPushedFcn(button, []);
+    verifyEqual(testCase, bc.arm_position, 'up');
+    verifyEqual(testCase, button.Text, 'Lower Arm');
+
+    bc.is_simulation = false;
+    bc.actuator = struct('assert_ready', @() error('ArmTest:Disconnected', 'test actuator unavailable'));
+    output = evalc('button.ButtonPushedFcn(button, []);');
+    verifyTrue(testCase, contains(output, 'test actuator unavailable'));
+    verifyEqual(testCase, bc.arm_position, 'up');
+    verifyEqual(testCase, button.Text, 'Lower Arm');
+    verifyEqual(testCase, char(button.Enable), 'on');
+end
+
+function testArmToggleAndVectorCanBeHidden(testCase)
+    cfg = ConfigManager('synthetic');
+    cfg.app_ui.enable_arm_toggle = false;
+    cfg.app_ui.enable_alignment_vector = false;
+    fig = app(cfg);
+    cleanupFigure = onCleanup(@() close(fig));
+    button = fig.UserData.btn_arm;
+    verifyEqual(testCase, char(button.Visible), 'off');
+    button.ButtonPushedFcn(button, []);
+    verifyEqual(testCase, fig.UserData.boardController.arm_position, 'up');
+    fig.UserData.boardController.set_board_colors({'red','empty','empty','empty','empty','empty'});
+    fig.UserData.read_board_fn();
+    verifyEmpty(testCase, findobj(fig.UserData.ax_video, 'Tag', 'boardAlignmentVector'));
+end
+
+function testAlignmentVectorFollowsReferenceAndClearsOnCapture(testCase)
+    fig = testCase.TestData.fig; bc = testCase.TestData.bc;
+    u = fig.UserData;
+    ref = findobj(u.ax_video, 'Tag', 'boardReference');
+    center = [ref.XData(1), ref.YData(1)];
+    u.start_reference_drag_fn();
+    u.move_reference_drag_fn(center + [100, 0]);
+    u.end_reference_drag_fn();
+    bc.set_board_colors({'red','empty','empty','empty','empty','empty'});
+    u.configManager.simulation_timing.rotate_board_ms = 0;
+    bc.rotate_board(12);
+    u.read_board_fn();
+    arrow = findobj(u.ax_video, 'Tag', 'boardAlignmentVector');
+    verifyNumElements(testCase, arrow, 1);
+    verifyEqual(testCase, arrow.YData + arrow.VData, center(2), 'AbsTol', 1e-6);
+    u.start_reference_drag_fn();
+    u.move_reference_drag_fn(center + [100, 1]);
+    u.end_reference_drag_fn();
+    arrow = findobj(u.ax_video, 'Tag', 'boardAlignmentVector');
+    verifyNumElements(testCase, arrow, 1);
+    endpoint = [arrow.XData + arrow.UData, arrow.YData + arrow.VData];
+    verifyEqual(testCase, endpoint(2)-center(2), (endpoint(1)-center(1))/100, 'AbsTol', 1e-6);
+    pushCapture(fig);
+    verifyEmpty(testCase, findobj(u.ax_video, 'Tag', 'boardAlignmentVector'));
 end
 
 function pushCapture(fig)

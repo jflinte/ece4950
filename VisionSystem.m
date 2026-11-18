@@ -59,7 +59,14 @@ classdef VisionSystem < handle
 
             % 1. Run image_processing with configured CV parameters
             cv_opts = obj.config.cv_pipeline;
-            [raw_objects, imgs] = image_processing.get_objects_from_image(bg_frame, frame, cv_opts);
+            try
+                [raw_objects, imgs] = image_processing.get_objects_from_image(bg_frame, frame, cv_opts);
+            catch cause
+                exception = MException(cause.identifier, ...
+                    ['Board read failed. Detected angle unavailable, expected angle unavailable, ' ...
+                    'signed difference unavailable. %s'],cause.message);
+                throwAsCaller(addCause(exception,cause));
+            end
 
             % 2. Obtain canonical colors from GameState (single source of truth)
             [washer_matrix, w_names] = obj.game_state.get_quantization_colors();
@@ -147,18 +154,24 @@ classdef VisionSystem < handle
                 valid_washers(end + 1) = val_entry; %#ok<AGROW>
             end
 
-            % 4. Enforce maximum washer count (must have at least 1 empty space on 6-slot board)
+            % Map valid washers to nearest 60° slots.
             num_valid = numel(valid_washers);
-            if num_valid >= 6 || num_valid > max_washers
-                error('VisionSystem:TooManyWashers', ...
-                    'Detected %d washers on the 6-position board (maximum allowed is %d; at least one empty space is required to solve).', ...
-                    num_valid, max_washers);
-            end
-
-            % 5. Map valid washers to nearest 60° slots
             for k = 1:num_valid
                 [~, slot_idx] = min(abs(obj.angles - valid_washers(k).snapped_angle));
                 slot_colors{slot_idx} = valid_washers(k).color_name;
+            end
+
+            if num_valid >= 6 || num_valid > max_washers
+                error('VisionSystem:TooManyWashers', ...
+                    ['Board read failed. Detected %d washers on the 6-position board ' ...
+                    '(maximum allowed is %d, at least one empty space is required to solve). ' ...
+                    '%d raw detections, %d rejected. Expected layout unavailable. ' ...
+                    'Qualification requires area %.1f to %.1f and color L1 distance at most %.1f. ' ...
+                    'Observed snapped slots: %s. %s'], ...
+                    num_valid, min(max_washers,5), numel(raw_objects), numel(rejected_objects), ...
+                    area_min, area_max, color_threshold, ...
+                    VisionSystem.describe_layout(slot_colors,obj.angles), ...
+                    VisionSystem.describe_detections(valid_washers));
             end
 
             % Update GameState
@@ -181,23 +194,38 @@ classdef VisionSystem < handle
         function [is_verified, detected_at_zero, slot_colors, valid_washers] = verify_slot_at_zero(obj, frame, bg_frame, expected_color, context_label)
             % VERIFY_SLOT_AT_ZERO Re-reads the board with CV and verifies that the
             % slot at 0° (slot 1) matches expected_color ('empty' after pickup, or
-            % the placed washer color after drop). Displays a terminal error and throws
-            % if verification fails.
+            % the placed washer color after drop). Throws if verification fails.
             if nargin < 5 || isempty(context_label)
                 context_label = 'CV verification';
             end
 
             expected_clean = lower(strtrim(char(expected_color)));
-            [slot_colors, valid_washers, ~, ~] = obj.read_board(frame, bg_frame, true);
+            try
+                [slot_colors, valid_washers, ~, ~] = obj.read_board(frame, bg_frame, true);
+            catch cause
+                exception = MException(cause.identifier, ...
+                    '%s failed. Expected "%s" at reference angle 0.000 degrees. %s', ...
+                    context_label, expected_clean, cause.message);
+                throwAsCaller(addCause(exception,cause));
+            end
             detected_at_zero = lower(strtrim(char(slot_colors{1})));
 
             is_verified = strcmp(detected_at_zero, expected_clean);
             if ~is_verified
-                fprintf('[CV VERIFICATION ERROR] %s failed at 0°: expected "%s", but CV detected "%s". Stopping execution.\n', ...
-                    context_label, expected_clean, detected_at_zero);
+                reference_detections = valid_washers([valid_washers.snapped_angle] == 0);
+                detected_angle = NaN;
+                if isscalar(reference_detections)
+                    detected_angle = reference_detections.angle;
+                end
                 error('VisionSystem:VerificationFailed', ...
-                    '%s failed at 0°: expected "%s", but CV detected "%s".', ...
-                    context_label, expected_clean, detected_at_zero);
+                    ['%s failed at 0 degrees. Slot expected "%s", but CV detected "%s". ' ...
+                    'Slot %s. %d snapped to the reference slot. ' ...
+                    'Observed snapped slots: %s. %s'], ...
+                    context_label, expected_clean, detected_at_zero, ...
+                    VisionSystem.describe_angles(detected_angle,'reference',0), ...
+                    numel(reference_detections), ...
+                    VisionSystem.describe_layout(slot_colors,obj.angles), ...
+                    VisionSystem.describe_detections(valid_washers));
             else
                 fprintf('[CV VERIFICATION] %s verified at 0°: slot reads "%s" as expected.\n', ...
                     context_label, detected_at_zero);
@@ -206,6 +234,77 @@ classdef VisionSystem < handle
     end
 
     methods (Static)
+        function description = describe_layout(colors, angles)
+            entries = cell(1,numel(colors));
+            for k = 1:numel(colors)
+                entries{k} = sprintf('%s at %.3f degrees',colors{k},mod(angles(k),360));
+            end
+            description = strjoin(entries,', ');
+        end
+
+        function description = describe_detections(washers, matched_angles, include_snapped_residual)
+            use_slot_reference = nargin < 2;
+            if nargin < 3
+                include_snapped_residual = false;
+            end
+            if use_slot_reference || isempty(matched_angles)
+                matched_angles = nan(1,numel(washers));
+            end
+            if isempty(washers)
+                description = ['Detected angle unavailable, expected angle unavailable for an association, ' ...
+                    'signed difference unavailable.'];
+                return;
+            end
+            entries = cell(1,numel(washers));
+            for k = 1:numel(washers)
+                washer = washers(k);
+                color = 'unknown color';
+                if isfield(washer,'color_name')
+                    color = washer.color_name;
+                end
+                detected = NaN;
+                if isfield(washer,'angle')
+                    detected = washer.angle;
+                end
+                target_label = 'expected';
+                target = matched_angles(k);
+                has_slot = isfield(washer,'snapped_angle');
+                if use_slot_reference && has_slot
+                    target_label = 'snapped slot reference';
+                    target = washer.snapped_angle;
+                end
+                entries{k} = sprintf('%s %s',color, ...
+                    VisionSystem.describe_angles(detected,target_label,target));
+                if ~use_slot_reference && has_slot
+                    if include_snapped_residual
+                        comparison = VisionSystem.describe_angles(detected,'snapped slot reference',washer.snapped_angle);
+                        entries{k} = sprintf('%s (%s)',entries{k},comparison);
+                    else
+                        entries{k} = sprintf('%s, snapped slot %.3f degrees',entries{k},washer.snapped_angle);
+                    end
+                end
+            end
+            description = sprintf('%d qualified detections. %s.',numel(washers),strjoin(entries,'. '));
+        end
+
+        function description = describe_angles(detected, target_label, target)
+            has_detected = isnumeric(detected) && isreal(detected) && isscalar(detected) && isfinite(detected);
+            detected_text = 'unavailable';
+            target_text = 'unavailable';
+            difference_text = 'unavailable';
+            if has_detected
+                detected_text = sprintf('%.3f degrees',detected);
+            end
+            if isfinite(target)
+                target_text = sprintf('%.3f degrees',mod(target,360));
+                if has_detected
+                    difference_text = sprintf('%+.3f degrees',mod(detected-target+180,360)-180);
+                end
+            end
+            description = sprintf('detected angle %s, %s angle %s, signed difference %s', ...
+                detected_text,target_label,target_text,difference_text);
+        end
+
         function measurement = estimate_alignment(washers, expected_colors, nominal_offset_deg, settings, initial_acquisition)
             % ESTIMATE_ALIGNMENT Conservative one-to-one visible board matching.
             % expected_colors is indexed by physical slot. Positive residual
@@ -216,7 +315,7 @@ classdef VisionSystem < handle
                 initial_acquisition = false;
             end
             measurement = struct('valid',false,'residual_deg',NaN,'max_abs_residual_deg',Inf, ...
-                'matched_count',0,'reason','','valid_washers',washers);
+                'matched_count',0,'reason','','valid_washers',washers,'matched_angles_deg',[]);
             if ~islogical(initial_acquisition) || ~isscalar(initial_acquisition)
                 measurement.reason = 'Initial acquisition mode must be a logical scalar.';
                 return;
@@ -239,6 +338,7 @@ classdef VisionSystem < handle
             end
             residuals = zeros(1,numel(occupied));
             used = false(1,numel(washers));
+            matched_angles = nan(1,numel(washers));
             expected_angles = (occupied-1)*60 + nominal_offset_deg;
             for k = 1:numel(occupied)
                 candidates = [];
@@ -270,12 +370,14 @@ classdef VisionSystem < handle
                     return;
                 end
                 j = candidates(1); used(j) = true;
+                matched_angles(j) = expected_angles(k);
                 residuals(k) = mod(washers(j).angle-expected_angles(k)+180,360)-180;
             end
             if ~all(used)
                 measurement.reason = 'Unexpected visible washer.';
                 return;
             end
+            measurement.matched_angles_deg = matched_angles;
             residual = atan2d(mean(sind(residuals)),mean(cosd(residuals)));
             deviations = mod(residuals-residual+180,360)-180;
             if any(abs(deviations) > settings.tolerance_deg)

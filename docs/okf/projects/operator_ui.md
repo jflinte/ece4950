@@ -50,9 +50,10 @@ The interface implements a simplified two-pane layout matching `example_ui.png`:
 
 ### 2. Board Control & Vision Integration (`BOARD CONTROL`)
 - Displays the live camera feed directly inside `BOARD CONTROL` via an asynchronous 10 Hz timer (`vidTimer`), without a redundant `"VIDEO STREAM"` header.
-- Automatically falls back to a synthetic 6-slot turntable generator when hardware webcams (`'Brio 100'` or default) are unavailable, enabling full headless testing.
+- The live preview can display a synthetic 6-slot turntable when the hardware webcam is unavailable. **READ BOARD** in live mode requires a camera frame and reports capture failures. Simulation uses synthetic frames throughout.
 - Overlays the mechanical horizontal reference alignment axis and center origin.
 - Provides `CAPTURE BACKGROUND` and a visible instruction/status label. A successful capture synchronizes `BoardController.background_frame` and `GameState.images.image_background`, so subsequent `READ BOARD` operations use the same new reference. Capture failure preserves both previous references and reports the failure in the status label.
+- Live startup raises the arm and requests an absolute 0° board target before the initial capture. A failed actuator command stops startup before capture. Simulation starts at 0° with randomized washer placement. See [Actuator Hardware Control](../hardware/actuator_control.md).
 - When `READ BOARD` is pressed, invokes `image_processing.get_objects_from_image`, quantizes washer colors, calculates angular offsets, maps 5 detected washers and 1 empty slot to the 6 canonical stops in `CURRENT`, and resets `NEW CONFIG` to `"Select Washer"`.
 
 #### Background capture workflow
@@ -65,6 +66,7 @@ Recapture after changing the lighting or camera position. The background is stor
 
 ### 3. Terminal Output & Solver Integration
 - Circular linked list state representations (`Initial LL` and `Final LL`) and solver step traces are printed directly to the MATLAB terminal (`fprintf`).
+- Failed board reads, alignment checks, pickup/drop verification, and final layout verification report the operation and available observed and expected state. The terminal includes colors, counts, relevant move steps and limits, observed and expected angles in degrees, and signed wrapped differences for matched angles. Missing measurements or associations are marked unavailable.
 - When `SOLVE BOARD` is pressed, the button immediately greys out (`BackgroundColor = [0.6, 0.6, 0.6]`), disables (`Enable = 'off'`), and changes text to `"SOLVING..."` while `washer_algorithm(cfg, 'HIGH')` executes, then restores automatically upon completion.
 
 ---
@@ -125,9 +127,13 @@ The backend suite passes the same complete in-memory fixture to `app(cfg)`, so G
 
 ## Reference calibration and deployment
 
-`BoardAlignmentOverlay` renders the configured reference as a green radius from the fixed image center, with semi-transparent tangential slot notches and outer labels showing slot number / relative angle. Dragging the line or endpoint updates the in-memory `board_geometry.reference_axis_deg` and prints the angle. A change resets CURRENT CONFIG to Not Read and clears detected-washer graphics, preserving desired selections; READ BOARD must run again before solving. Dragging is canceled and blocked during solving. Figure motion continues to support table hover outside a drag.
+`BoardAlignmentOverlay` renders the configured reference as a green radius from the fixed image center, with semi-transparent tangential slot notches and outer labels showing slot number and relative angle. Dragging the line or endpoint updates the in-memory `board_geometry.reference_axis_deg` and prints the angle. A change resets CURRENT CONFIG to Not Read and clears the washer markers and labels. Desired selections remain available. Select READ BOARD again before solving. Dragging is unavailable during a solve.
 
-The JSON `app_ui.enable_background_capture` and `app_ui.enable_reference_drag` boolean fields default independently to true. Set either to false for deployment: capture false hides the capture button and prompt and guards the callback; drag false keeps the overlay visible without calibration interaction. Solve completion does not re-enable a forbidden control. Startup background acquisition remains unchanged; captured images and app angle edits remain session-only. Persist the final angle in the configuration before shipping.
+The `app_ui` fields accept independent JSON booleans. `enable_background_capture` and `enable_reference_drag` default to true when omitted. `enable_arm_toggle` and `enable_alignment_vector` default to false when omitted. Both shipped app configs enable all four. Disabling capture hides the manual capture button and prompt. Disabling drag keeps the reference visible and fixed. App angle edits and captured images are session-only.
+
+With `enable_arm_toggle`, the button requests the opposite endpoint from the last successful arm command, including solver commands. An intermediate angle offers **Raise Arm**. A failed manual command preserves the label. The toggle is unavailable during a solve or while a manual arm command is pending. **SOLVE BOARD** requires the last successful arm command to have reached the up endpoint.
+
+With `enable_alignment_vector`, the app draws a faint arrow from the qualified washer centroid nearest 0° to the nearest point on the displayed reference segment. The arrow uses detections from the board-read or alignment frame, follows the dragged reference, and clears with the detection overlays when the background changes.
 
 The [CV tuner](./cv_tuner_ui.md) provides numeric angle editing and explicit saving. Reference direction is `[cosd(ref), -sind(ref)]`; configured relative slot `a` is drawn in image direction `a-ref`, consistent with [washer object detection](../methods/washer_object_detection.md).
 

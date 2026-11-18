@@ -23,6 +23,75 @@ function testStrictCameraCannotFallback(t)
     verifySize(t,bc.get_frame(),[480 640 3]);
 end
 
+function testSlotFailureReportsDetectedAngleAcrossWrap(t)
+    [~,bc,vs] = setup_board(0);
+    bc.set_board_colors({'red','empty','empty','empty','empty','empty'});
+    bc.rotate_board(-1);
+    try
+        vs.verify_slot_at_zero(bc.get_frame(),bc.background_frame,'blue','Drop verification');
+        assertFail(t,'Expected the mismatched slot to fail.');
+    catch ME
+        assertEqual(t,ME.identifier,'VisionSystem:VerificationFailed');
+        verifySubstring(t,ME.message,'Drop verification');
+        verifySubstring(t,ME.message,'expected "blue"');
+        verifySubstring(t,ME.message,'detected "red"');
+        verifyMatches(t,ME.message,'red detected angle 35[89]\.\d+ degrees');
+        verifySubstring(t,ME.message,'reference angle 0.000 degrees');
+        verifySubstring(t,ME.message,'signed difference -');
+    end
+end
+
+function testEmptySlotFailureReportsUnavailableAngle(t)
+    [~,bc,vs] = setup_board(0);
+    bc.set_board_colors({'empty','red','empty','empty','empty','empty'});
+    try
+        vs.verify_slot_at_zero(bc.get_frame(),bc.background_frame,'blue','Drop verification');
+        assertFail(t,'Expected the empty slot to fail.');
+    catch ME
+        assertEqual(t,ME.identifier,'VisionSystem:VerificationFailed');
+        verifySubstring(t,ME.message,'detected "empty"');
+        verifySubstring(t,ME.message,'detected angle unavailable');
+        verifySubstring(t,ME.message,'reference angle 0.000 degrees');
+        verifySubstring(t,ME.message,'signed difference unavailable');
+    end
+end
+
+function testOvercountReportsObservedAnglesAndQualificationLimit(t)
+    [cfg,bc,vs] = setup_board(0);
+    cfg.washer_qualification.max_washers = 1;
+    bc.set_board_colors({'red','blue','empty','empty','empty','empty'});
+    bc.rotate_board(-1);
+    try
+        vs.read_board(bc.get_frame(),bc.background_frame,true);
+        assertFail(t,'Expected the qualified count to exceed the maximum.');
+    catch ME
+        assertEqual(t,ME.identifier,'VisionSystem:TooManyWashers');
+        verifySubstring(t,ME.message,'maximum allowed is 1');
+        verifySubstring(t,ME.message,'2 qualified detections');
+        verifySubstring(t,ME.message,'Observed snapped slots: red at 0.000 degrees, blue at 60.000 degrees');
+        verifyMatches(t,ME.message,'red detected angle 35[89]\.\d+ degrees');
+        verifySubstring(t,ME.message,'snapped slot reference angle 0.000 degrees');
+        verifySubstring(t,ME.message,'signed difference -');
+    end
+end
+
+function testBoardReadWithoutValidImagesReportsUnavailableAngles(t)
+    [~,bc,vs] = setup_board(0);
+    frame = bc.get_frame();
+    invalid_background = bc.background_frame(1:8,1:8,:);
+    try
+        vs.read_board(frame,invalid_background,true);
+        assertFail(t,'Expected incompatible image dimensions to fail.');
+    catch ME
+        verifyEqual(t,ME.identifier,'');
+        verifySubstring(t,ME.message,'Board read failed');
+        verifySubstring(t,ME.message,'Detected angle unavailable');
+        verifySubstring(t,ME.message,'expected angle unavailable');
+        verifySubstring(t,ME.message,'signed difference unavailable');
+        verifySubstring(t,ME.message,'Image must match background image dimensions');
+    end
+end
+
 function testRejectMissingExtraAmbiguousAndNonfinite(t)
     cfg = ConfigManager(struct());
     expected = {'red','green','empty','empty','empty','empty'};

@@ -1,23 +1,29 @@
-function test_hardware_controls()
+function test_hardware_controls(scope)
 % Hardware-free integration tests for controller state, writes, and sequencing.
+% Pass 'startup' to run only the startup rotation regression.
     events = {}; params = struct('Constant1', 120, 'Constant2', 0, 'MagnetCommand', 0);
     readiness = 'ready'; fail_write = false; fail_read = false;
     fail_wait = false; lose_during_wait = false; reenter = false;
+    fail_rotation_write = false;
     backend = struct('assert_ready', @assert_ready, 'read_parameter', @read_parameter, ...
         'write_parameter', @write_parameter, 'wait', @wait_seconds);
     cfg = ConfigManager('simulation');
     cfg.simulation_timing = struct('rotate_board_ms',0,'move_arm_ms',0,'activate_magnet_ms',0);
     cfg.simulation = false;
     cam = struct('snapshot', @() uint8(zeros(2,2,3)));
+    assert_startup();
+    if nargin >= 1 && strcmp(scope, 'startup'), return; end
+
     % The saved neutral demands match initial controller commanded state.
     % Keep the nonzero-target accumulation fixture below independently.
-    params = struct('Constant1', 0, 'Constant2', 10, 'MagnetCommand', 0);
+    events = {}; params = struct('Constant1', 0, 'Constant2', 10, 'MagnetCommand', 0);
     neutral = BoardController([], cfg, cam, backend);
     assert(neutral.cumulative_rotation == 0 && params.Constant1 == 0);
     assert(~neutral.is_magnet_on && params.MagnetCommand == 0);
     assert(strcmp(neutral.arm_position, 'up') && neutral.arm_angle_deg == 10);
     assert(params.Constant2 == 10);
     assert(isequal(events, {'write:Constant2:10', 'wait:0.3'}));
+
     events = {}; params = struct('Constant1', 120, 'Constant2', 0, 'MagnetCommand', 0);
     c = BoardController([], cfg, cam, backend);
     assert(params.Constant2 == cfg.arm_thresholds.up_deg);
@@ -149,6 +155,45 @@ function test_hardware_controls()
     must_fail(@() transport.write_parameter('Constant1',1)); assert(strcmp(before,model_params.Constant1));
     fprintf('test_hardware_controls: all command assertions passed.\n');
 
+    function assert_startup()
+        previous = BoardController.active_instance();
+        restore_active = onCleanup(@() BoardController.active_instance(previous));
+        startup_cam = struct('snapshot', @capture_startup_background);
+        events = {}; params = struct('Constant1', 120, 'Constant2', 98, 'MagnetCommand', 1);
+        fail_read = true;
+        controller = BoardController([], cfg, startup_cam, backend, true);
+        fail_read = false;
+        assert(isequal(events, {'write:Constant2:10', 'wait:0.3', ...
+            'write:Constant1:0', 'wait:0.3', 'capture'}));
+        assert(controller.cumulative_rotation == 0 && params.Constant1 == 0);
+        assert(params.MagnetCommand == 1 && isequal(controller.background_frame, uint8(zeros(2,2,3))));
+
+        events = {}; params.Constant1 = -90;
+        fail_rotation_write = true;
+        try
+            BoardController([], cfg, startup_cam, backend, true);
+            error('Fixture:MissingStartupFailure', 'Expected the startup rotation write to fail.');
+        catch ME
+            assert(strcmp(ME.identifier, 'BoardController:HardwareCommandFailed'));
+            assert(contains(ME.message, 'Constant1') && strcmp(ME.cause{1}.identifier, 'Fixture:WriteFailure'));
+        end
+        fail_rotation_write = false;
+        assert(isequal(events, {'write:Constant2:10', 'wait:0.3'}));
+        assert(params.Constant1 == -90 && BoardController.active_instance() == controller);
+
+        events = {};
+        standalone = BoardController([], cfg, startup_cam, backend);
+        assert(isequal(events, {'write:Constant2:10', 'wait:0.3', 'capture'}));
+        assert(standalone.cumulative_rotation == 0 && params.Constant1 == -90);
+
+        events = {};
+        simulated = BoardController([], cfg, 'synthetic', backend, true);
+        assert(simulated.cumulative_rotation == 0 && simulated.simulation_rotation_residual_deg == 0);
+        assert(isempty(simulated.command_log) && isempty(events));
+        assert(isequal(sort(simulated.world_slots), sort(simulated.game_state.default_color_pool)));
+        fprintf('test_hardware_controls: startup rotation assertions passed.\n');
+    end
+
     function assert_ready()
         if ~strcmp(readiness,'ready'), error('Fixture:NotReady','Model is %s',readiness); end
     end
@@ -157,9 +202,15 @@ function test_hardware_controls()
         value = params.(block);
     end
     function write_parameter(block,value)
-        if fail_write, error('Fixture:WriteFailure','Write failed'); end
+        if fail_write || (fail_rotation_write && strcmp(block, 'Constant1'))
+            error('Fixture:WriteFailure','Write failed');
+        end
         params.(block) = value;
         events{end+1} = sprintf('write:%s:%.15g',block,value);
+    end
+    function frame = capture_startup_background()
+        events{end+1} = 'capture';
+        frame = uint8(zeros(2,2,3));
     end
     function wait_seconds(seconds)
         events{end+1} = sprintf('wait:%.15g',seconds);

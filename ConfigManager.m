@@ -77,7 +77,8 @@ classdef ConfigManager < handle
             'washer_radius', 40, ...
             'inner_hole_radius', 14)
 
-        app_ui = struct('enable_background_capture', true, 'enable_reference_drag', true)
+        app_ui = struct('enable_background_capture', true, 'enable_reference_drag', true, ...
+            'enable_arm_toggle', false, 'enable_alignment_vector', false)
 
         raw_data = struct()
     end
@@ -176,7 +177,8 @@ classdef ConfigManager < handle
                 if ~isstruct(source_ui) || ~isscalar(source_ui)
                     error('ConfigManager:InvalidAppUI', 'app_ui must be a scalar object.');
                 end
-                for field = {'enable_background_capture', 'enable_reference_drag'}
+                for field = {'enable_background_capture', 'enable_reference_drag', ...
+                        'enable_arm_toggle', 'enable_alignment_vector'}
                     key = field{1};
                     if isfield(source_ui, key)
                         value = source_ui.(key);

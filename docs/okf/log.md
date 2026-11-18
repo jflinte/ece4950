@@ -60,3 +60,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-18T01:18:12Z: Document tuner struct camera startup acquisition
 
 - 2026-11-18T01:18:23Z: Issue #21 corrected the saved magnet output to digital pin 11, normalized existing outputs, and added independent archive and isolated helper regressions.
+
+- 2026-11-18T21:59:10Z: Issue #42 documented arm-first startup zeroing, operator arm and alignment display settings, and board-read and solve diagnostics.
