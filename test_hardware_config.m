@@ -7,11 +7,23 @@ function test_hardware_config()
 
     for path = {'configs/app/config_main.json', 'configs/app/config_simulation.json'}
         raw = jsondecode(fileread(path{1}));
-        assert(raw.arm_thresholds.up_deg == 10 && raw.arm_thresholds.down_deg == 98);
-        assert(raw.hardware_timing.rotate_board_ms == 300 && raw.hardware_timing.move_arm_ms == 300);
+        % Shipped calibration is validated independently of constructor defaults.
+        assert(isstruct(raw.arm_thresholds) && isscalar(raw.arm_thresholds));
+        for field = {'up_deg', 'down_deg'}
+            value = raw.arm_thresholds.(field{1});
+            assert(isnumeric(value) && isreal(value) && isscalar(value) && ...
+                isfinite(value) && value >= 0 && value <= 180);
+        end
+        assert(raw.arm_thresholds.up_deg ~= raw.arm_thresholds.down_deg);
+        assert(isstruct(raw.hardware_timing) && isscalar(raw.hardware_timing));
+        for field = {'rotate_board_ms', 'move_arm_ms'}
+            value = raw.hardware_timing.(field{1});
+            assert(isnumeric(value) && isreal(value) && isscalar(value) && ...
+                isfinite(value) && value >= 0);
+        end
         loaded = ConfigManager(path{1});
-        assert(isequal(loaded.arm_thresholds, cfg.arm_thresholds));
-        assert(isequal(loaded.hardware_timing, cfg.hardware_timing));
+        assert(isequal(loaded.arm_thresholds, raw.arm_thresholds));
+        assert(isequal(loaded.hardware_timing, raw.hardware_timing));
     end
 
     custom = struct('arm_thresholds', struct('up_deg', 0, 'down_deg', 180), ...

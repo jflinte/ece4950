@@ -98,7 +98,7 @@ Recapture after changing the lighting or camera position. The background is stor
 The operator interface, modular OOP backend, and linked list representations are verified by automated test suites:
 
 - **`test_modular_backend.m` (Issue #5)**:
-  - Test 1: JSON configuration loader (`ConfigManager`) and `config_simulation.json` canonical RGB triplets (`red: [160, 50, 35]`, `green: [100, 150, 140]`, `blue: [30, 50, 110]`, `yellow: [190, 160, 80]`, `black: [15, 15, 15]`), washer qualification parameters, and simulation timing options (`rotate_board_ms: 300`, `move_arm_ms: 300`, `activate_magnet_ms: 10`).
+  - Test 1: JSON configuration loader (`ConfigManager`), shipped-file mode/loading checks, and an explicit in-memory simulation fixture with canonical RGB triplets (`red: [160, 50, 35]`, `green: [100, 150, 140]`, `blue: [30, 50, 110]`, `yellow: [190, 160, 80]`, `black: [15, 15, 15]`), washer qualification parameters, and simulation timing options (`rotate_board_ms: 300`, `move_arm_ms: 300`, `activate_magnet_ms: 10`).
   - Test 2: `GameState` single source of truth for washer colors and `"Not Read"` startup state.
   - Test 3: Simulation mode random washer initialization, terminal warnings on non-qualifying blobs (`BoardController`, `VisionSystem`), and valid washer overlay filtering.
   - Test 4: Error thrown (`VisionSystem:TooManyWashers`) when `>= 6` washers are detected.
@@ -114,6 +114,8 @@ The operator interface, modular OOP backend, and linked list representations are
 - **`test_image_processing.m`**: Computer vision pipeline validation.
 
 ---
+
+The backend suite passes the same complete in-memory fixture to `app(cfg)`, so GameState, VisionSystem, MoveExecutor, and synthetic rendering share its colors, geometry, qualification thresholds, alignment, and timing. These RGB values are test inputs, not deployment calibration. `test_hardware_config` checks defaults using `ConfigManager(struct())`; shipped JSON actuator values are checked for valid schema/ranges and preserved loading against the raw file. Calibration changes therefore need not match constructor defaults or integration fixture values.
 
 ## Related Concepts
 

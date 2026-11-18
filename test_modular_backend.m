@@ -27,13 +27,25 @@ function test_modular_backend()
         'configs/app/config_main.json must exist');
     assert(exist(fullfile('configs', 'washer_algorithm', 'config_template.json'), 'file') == 2, ...
         'configs/washer_algorithm/config_template.json must exist');
-    cfg = ConfigManager.load('configs/app/config_simulation.json');
+    shipped = ConfigManager.load('configs/app/config_simulation.json');
+    raw = jsondecode(fileread('configs/app/config_simulation.json'));
+    assert(isequal(shipped.raw_data, raw), 'Shipped JSON loading must preserve raw calibration');
+    for color = reshape(fieldnames(raw.canonical_colors), 1, [])
+        rgb = raw.canonical_colors.(color{1});
+        assert(isnumeric(rgb) && isreal(rgb) && numel(rgb) == 3 && ...
+            all(isfinite(rgb)) && all(rgb >= 0 & rgb <= 255), 'Invalid shipped RGB calibration');
+        assert(isequal(shipped.canonical_colors.(color{1}), reshape(rgb, 1, 3)), ...
+            'Shipped canonical RGB must be preserved');
+    end
     cfg_main = ConfigManager.load('config_main.json');
     assert(cfg_main.simulation == false, 'config_main.json must set simulation to false');
     assert(strcmp(cfg_main.execution_mode, 'hardware'), 'config_main.json execution_mode must be hardware');
 
-    assert(cfg.simulation == true, 'config_simulation.json must enable simulation mode');
-    assert(strcmp(cfg.execution_mode, 'simulation'), 'execution_mode must be "simulation"');
+    assert(shipped.simulation == true, 'config_simulation.json must enable simulation mode');
+    assert(strcmp(shipped.execution_mode, 'simulation'), 'execution_mode must be "simulation"');
+
+    % Stable integration inputs are independent of deployment calibration and defaults.
+    cfg = ConfigManager.load(simulation_fixture());
 
     % Verify exact canonical RGB triplets
     assert(isequal(cfg.canonical_colors.red,    [160,  50,  35]), 'Canonical red RGB mismatch');
@@ -80,11 +92,13 @@ function test_modular_backend()
     tests_run = tests_run + 1;
     fprintf('[Test %d] Testing GameState single source of truth and "Not Read" startup...\n', tests_run);
 
-    [fig, gs] = app('config_simulation.json');
+    [fig, gs] = app(cfg);
     assert(isvalid(fig), 'app figure failed to launch');
     cleanup_fig = onCleanup(@() close_safely(fig));
 
     uit = fig.UserData.table;
+    assert(gs.config == cfg && fig.UserData.boardController.config == cfg && ...
+        fig.UserData.visionSystem.config == cfg, 'State, renderer and vision must share the fixture');
     assert(isequal(gs.available_colors, expected_mat), 'GameState.available_colors must match ConfigManager');
     assert(isequal(gs.color_names, {'red', 'green', 'blue', 'yellow', 'black'}), 'GameState.color_names mismatch');
 
@@ -239,4 +253,31 @@ function close_safely(fig)
             end
         end
     end
+end
+
+function fixture = simulation_fixture()
+% Complete deterministic calibration; expectations above are declared separately.
+    fixture = struct();
+    fixture.execution_mode = 'simulation';
+    fixture.simulation = true;
+    fixture.canonical_colors = struct('red', [160 50 35], 'green', [100 150 140], ...
+        'blue', [30 50 110], 'yellow', [190 160 80], 'black', [15 15 15]);
+    fixture.color_order = {'red', 'green', 'blue', 'yellow', 'black'};
+    fixture.default_color_pool = {'red', 'green', 'blue', 'yellow', 'black', 'empty'};
+    fixture.washer_qualification = struct('area_min', 3000, 'area_max', 6000, ...
+        'color_threshold', 60, 'max_washers', 5);
+    fixture.cv_pipeline = struct('diff_threshold', 40, 'smooth_width', 10, ...
+        'morph_shape', 'disk', 'iou_threshold', 0.25);
+    fixture.solver = struct('magnet_cost_per_activation', 2, 'verbosity', 'HIGH');
+    fixture.arm_thresholds = struct('up_deg', 10, 'down_deg', 98);
+    fixture.hardware_timing = struct('rotate_board_ms', 300, 'move_arm_ms', 300);
+    fixture.simulation_timing = struct('rotate_board_ms', 300, ...
+        'move_arm_ms', 300, 'activate_magnet_ms', 10);
+    fixture.rotation_alignment = struct('tolerance_deg', 2, 'association_limit_deg', 20, ...
+        'max_corrections', 3, 'max_correction_deg', 10, 'learning_rate', 0.2, ...
+        'compensation_bound_deg', 10, 'positive_bias_deg', 0, 'negative_bias_deg', 0);
+    fixture.board_geometry = struct('angles', [0 60 120 180 240 300], ...
+        'reference_axis_deg', 120, 'image_width', 640, 'image_height', 480, ...
+        'board_radius', 185, 'slot_radius', 110, 'washer_radius', 40, 'inner_hole_radius', 14);
+    fixture.app_ui = struct('enable_background_capture', true, 'enable_reference_drag', true);
 end
