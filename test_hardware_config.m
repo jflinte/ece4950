@@ -3,7 +3,9 @@ function test_hardware_config()
     cfg = ConfigManager(struct());
     assert(isprop(cfg, 'arm_thresholds'), 'Arm thresholds must have defaults.');
     assert(isequal(cfg.arm_thresholds, struct('up_deg', 10, 'down_deg', 98)));
-    assert(isequal(cfg.hardware_timing, struct('rotate_board_ms', 300, 'move_arm_ms', 300)));
+    default_timing = struct('rotate_board_ms', 300, 'move_arm_ms', 300, ...
+        'activate_magnet_ms', 300);
+    assert(isequal(cfg.hardware_timing, default_timing));
 
     for path = {'configs/app/config_main.json', 'configs/app/config_simulation.json'}
         raw = jsondecode(fileread(path{1}));
@@ -23,11 +25,16 @@ function test_hardware_config()
         end
         loaded = ConfigManager(path{1});
         assert(isequal(loaded.arm_thresholds, raw.arm_thresholds));
-        assert(isequal(loaded.hardware_timing, raw.hardware_timing));
+        expected_timing = raw.hardware_timing;
+        if ~isfield(expected_timing, 'activate_magnet_ms')
+            expected_timing.activate_magnet_ms = default_timing.activate_magnet_ms;
+        end
+        assert(isequal(loaded.hardware_timing, expected_timing));
     end
 
     custom = struct('arm_thresholds', struct('up_deg', 0, 'down_deg', 180), ...
-        'hardware_timing', struct('rotate_board_ms', 0, 'move_arm_ms', 42.5), ...
+        'hardware_timing', struct('rotate_board_ms', 0, 'move_arm_ms', 42.5, ...
+            'activate_magnet_ms', 73.5), ...
         'simulation_timing', struct('rotate_board_ms', 17, 'move_arm_ms', 19));
     cfg = ConfigManager(custom);
     copied = ConfigManager(cfg);
@@ -64,7 +71,7 @@ function test_hardware_config()
             'ConfigManager:InvalidArmThresholds');
     end
     invalid_delays = {-1, NaN, Inf, [10 20], [], 1+2i, '10', true};
-    for field = {'rotate_board_ms', 'move_arm_ms'}
+    for field = fieldnames(default_timing)'
         for i = 1:numel(invalid_delays)
             input = struct('hardware_timing', struct(field{1}, invalid_delays{i}));
             assert_error(@() ConfigManager(input), 'ConfigManager:InvalidHardwareTiming');

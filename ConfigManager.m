@@ -218,19 +218,20 @@ classdef ConfigManager < handle
             end
 
             timing = obj.hardware_timing;
+            timing_fields = {'rotate_board_ms', 'move_arm_ms', 'activate_magnet_ms'};
             if isfield(data, 'hardware_timing')
                 source = data.hardware_timing;
                 if ~isstruct(source) || ~isscalar(source)
                     error('ConfigManager:InvalidHardwareTiming', ...
                         'hardware_timing must be a scalar struct with actuator delays in milliseconds.');
                 end
-                for field = {'rotate_board_ms', 'move_arm_ms'}
+                for field = timing_fields
                     if isfield(source, field{1})
                         timing.(field{1}) = source.(field{1});
                     end
                 end
             end
-            for field = {'rotate_board_ms', 'move_arm_ms'}
+            for field = timing_fields
                 value = timing.(field{1});
                 if ~isnumeric(value) || ~isreal(value) || ~isscalar(value) || ...
                         ~isfinite(value) || value < 0

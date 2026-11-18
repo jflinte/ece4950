@@ -1,6 +1,6 @@
 function test_hardware_controls(scope)
 % Hardware-free integration tests for controller state, writes, and sequencing.
-% Pass 'startup' to run only the startup rotation regression.
+% Pass 'startup' or 'magnet' to run the corresponding regression in isolation.
     events = {}; params = struct('Constant1', 120, 'Constant2', 0, 'MagnetCommand', 0);
     readiness = 'ready'; fail_write = false; fail_read = false;
     fail_wait = false; lose_during_wait = false; reenter = false;
@@ -11,8 +11,28 @@ function test_hardware_controls(scope)
     cfg.simulation_timing = struct('rotate_board_ms',0,'move_arm_ms',0,'activate_magnet_ms',0);
     cfg.simulation = false;
     cam = struct('snapshot', @() uint8(zeros(2,2,3)));
-    assert_startup();
-    if nargin >= 1 && strcmp(scope, 'startup'), return; end
+    if nargin < 1 || ~strcmp(scope, 'magnet')
+        assert_startup();
+        if nargin >= 1 && strcmp(scope, 'startup'), return; end
+    end
+
+    magnet_cfg = ConfigManager('hardware');
+    raw = jsondecode(fileread(magnet_cfg.config_file));
+    expected_wait = sprintf('wait:%.15g', raw.hardware_timing.activate_magnet_ms / 1000);
+    magnet_controller = BoardController([], magnet_cfg, cam, backend);
+    events = {};
+    activate_magnet('on', magnet_controller);
+    assert(magnet_controller.is_magnet_on);
+    activate_magnet('off', magnet_controller);
+    assert(~magnet_controller.is_magnet_on);
+    assert(isequal(events, {'write:MagnetCommand:1', expected_wait, ...
+        'write:MagnetCommand:0', expected_wait}));
+    magnet_cfg.hardware_timing.activate_magnet_ms = 0;
+    events = {};
+    activate_magnet('on', magnet_controller);
+    assert(isequal(events, {'write:MagnetCommand:1'}));
+    fprintf('test_hardware_controls: magnet timing assertions passed.\n');
+    if nargin >= 1 && strcmp(scope, 'magnet'), return; end
 
     % The saved neutral demands match initial controller commanded state.
     % Keep the nonzero-target accumulation fixture below independently.
@@ -57,11 +77,16 @@ function test_hardware_controls(scope)
     assert(isequal(c.arm_position,before) && c.command_log{end}.write_issued && ~c.command_log{end}.completed);
     fail_wait = false;
     reenter = true; c.move_arm('up'); reenter = false;
-    cfg.hardware_timing = struct('rotate_board_ms',17,'move_arm_ms',29); events = {};
+    cfg.hardware_timing.rotate_board_ms = 17;
+    cfg.hardware_timing.move_arm_ms = 29;
+    cfg.hardware_timing.activate_magnet_ms = 0;
+    events = {};
     c.rotate_board(2); c.move_arm('down'); c.activate_magnet(1);
     assert(isequal(events, {'write:Constant1:-7.125','wait:0.017', ...
         'write:Constant2:98','wait:0.029','write:MagnetCommand:1'}));
-    cfg.hardware_timing = struct('rotate_board_ms',0,'move_arm_ms',0); events = {};
+    cfg.hardware_timing.rotate_board_ms = 0;
+    cfg.hardware_timing.move_arm_ms = 0;
+    events = {};
     c.move_arm('up'); c.rotate_board(0); assert(numel(events)==2);
     for bad = {NaN, Inf, [1 2], -1, 181, 'sideways', {10}}
         must_fail(@() c.move_arm(bad{1}));
