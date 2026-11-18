@@ -117,6 +117,13 @@ function testSolveGuardAndRestoration(testCase)
     failure_output = evalc('fig.UserData.solve_board_fn();');
     verifyTrue(testCase, contains(failure_output, 'Solver / Execution Error'));
     verifyTrue(testCase, contains(failure_output, 'camera disconnected'));
+    diagnostics = strjoin(string(fig.UserData.solve_diagnostics.Value), newline);
+    verifyTrue(testCase, contains(diagnostics, 'Solver / Execution Error'));
+    verifyTrue(testCase, contains(diagnostics, 'Board reread failed'));
+    verifyEqual(testCase, count(diagnostics, 'camera disconnected'), 2);
+    verifyEqual(testCase, fig.UserData.table.Data(:, 2), repmat({'Not Read'}, 6, 1));
+    verifyEqual(testCase, fig.UserData.table.Data(:, 3), {'blue'; 'green'; 'black'; 'red'; 'empty'; 'yellow'});
+    verifyEqual(testCase, char(fig.UserData.btn_read.Enable), 'on');
     verifyEqual(testCase, bc.command_log, commands);
     verifyEqual(testCase, char(fig.UserData.btn_capture.Enable), 'on');
     verifyEqual(testCase, char(fig.UserData.btn_solve.Enable), 'on');
