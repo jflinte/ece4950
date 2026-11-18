@@ -2,7 +2,7 @@
 type: Hardware
 title: "Actuator Hardware Control"
 description: "Simulink interfaces, arm calibration, and settling configuration for the board motor, servo arm, and electromagnet."
-timestamp: "2026-11-17T00:00:00Z"
+timestamp: "2026-11-18T01:18:23Z"
 tags: ["arduino", "simulink", "motor-control", "electromagnet"]
 resource: "../../../SpringMotorModel_1_.slx"
 ---
@@ -29,7 +29,7 @@ Preserve fractional deltas: 359.5 degrees plus 1.25 becomes 360.75 degrees, and 
 
 The saved constants explicitly command board `Constant1=0` degrees, arm `Constant2=10` degrees (up), and `MagnetCommand=0` (off). Selector zero routes the board constant through input 3 of `Switch`; selector one selects the manual dashboard input. These are software demands, not measured physical pose or homing. Workspace assignments in `InitFcn` do not override literal block values.
 
-`scripts/update_hardware_model.m` normalizes all three constants even when the blocks already exist. It uses supported Simulink APIs while stopped and disconnected, preserves existing output wiring and pin assignments, and saves without building or deploying. `test_hardware_model_startup` checks explicit archive values and selector routing without loading the model; controller integration tests check matching neutral state while retaining nonzero target accumulation coverage. Pin 11 remains the intended magnet contract; repair of the pre-existing saved pin 51 mismatch is tracked separately in issue #21.
+`scripts/update_hardware_model.m` reapplies all three startup values and sets `Magnet Digital Output` to pin 11, including when the blocks already exist. It uses supported Simulink APIs while stopped and disconnected and saves without building or deploying. Existing output connections and other pin assignments are preserved. `test_hardware_model_startup` checks explicit archive values and selector routing, and `test_hardware_model_magnet_pin` independently checks pin 11 and the `MagnetCommand` wire. Both tests read the saved archive without loading the model. Controller integration tests check the matching neutral state and nonzero target accumulation.
 
 ## Connection and timing
 

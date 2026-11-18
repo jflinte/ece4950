@@ -1,5 +1,5 @@
 function update_hardware_model()
-% Normalize saved actuator startup values using Simulink APIs; never deploys hardware.
+% Normalize saved actuator startup values and the magnet pin using Simulink APIs.
 % Loading the repaired saved model does not launch app or initialize hardware.
     model = 'SpringMotorModel_1_';
     root = fileparts(fileparts(mfilename('fullpath')));
@@ -23,6 +23,7 @@ function update_hardware_model()
         add_line(model, 'MagnetCommand/1', 'Magnet Digital Output/1', ...
             'autorouting', 'on');
     end
+    set_param([model '/Magnet Digital Output'], 'pinNumber', '11');
     assert(strcmp(get_param(model, 'DefaultParameterBehavior'), 'Tunable'), ...
         'The model must retain tunable parameters for live command constants.');
     save_system(model);

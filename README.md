@@ -182,7 +182,7 @@ The model requires the Arduino Simulink support package and the custom `Encoder_
 | `move_arm()` | `Constant2` | Default up position |
 | `activate_magnet('on')` / `'off'` | `MagnetCommand` | Arduino digital pin 11 HIGH / LOW |
 
-Saved startup demands are explicit: board `Constant1=0` degrees, arm `Constant2=10` degrees (up), and `MagnetCommand=0` (off). These are commanded values, not measured pose or homing. Run `test_hardware_model_startup` for an archive-only check of these values and selector routing; `scripts/update_hardware_model.m` reapplies them to existing blocks while stopped and disconnected.
+The saved board startup demand is `Constant1=0` degrees, the arm startup demand is `Constant2=10` degrees (up), and the magnet startup demand is `MagnetCommand=0` (off). These are software demands. Use `test_hardware_model_startup` to verify the values and selector routing, and `test_hardware_model_magnet_pin` to verify pin 11 and the `MagnetCommand` wire. Both tests read the saved archive directly. While the model is stopped and disconnected, `scripts/update_hardware_model.m` reapplies these values and enforces pin 11 on existing magnet outputs.
 
 Board targets accumulate without wrapping: if `Constant1` is 120 degrees, requests of +60 and -30 write 180 and 150 degrees. The solver continues to use relative rotations. The servo remains on pin 9; the new magnet signal requires rebuilding and deploying the model.
 
