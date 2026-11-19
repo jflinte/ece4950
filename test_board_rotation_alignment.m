@@ -250,6 +250,107 @@ function testCameraAndMotorFailuresNeverLower(t)
     verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
 end
 
+function testRetriesConfirmedPickupAndTransfersOnce(t)
+    [ex,rig,~] = fixture();
+    rig.missed_pickups = 2;
+    ex.perform_single_transfer(2,1,'red',0,[],rig.colors);
+    verifyEqual(t,rig.colors(1:2),{'red','empty'});
+    verifyEqual(t,nnz(strcmp(rig.event_log,'magnet:on')),3);
+    verifyEqual(t,rig.rotations,[-60 60]);
+    starts = find(strcmp(rig.event_log,'magnet:on'));
+    for k = starts(2:end)
+        verifyEqual(t,rig.event_log(k-4:k-1),{'capture','measure:valid','magnet:off','arm:down'});
+    end
+end
+
+function testPickupRetryExhaustionAndOverride(t)
+    for limit = [2 0]
+        [ex,rig,cfg] = fixture();
+        cfg.execution_retries.pickup_retries = limit;
+        rig.missed_pickups = Inf;
+        try
+            ex.perform_single_transfer(2,1,'red',0,[],rig.colors);
+            assertFail(t,'Expected pickup retries to be exhausted.');
+        catch ME
+            assertEqual(t,ME.identifier,'MoveExecutor:PickupFailed');
+            verifySubstring(t,ME.message,sprintf('%d pickup retries',limit));
+            verifySubstring(t,ME.message,'red');
+        end
+        verifyEqual(t,nnz(strcmp(rig.event_log,'magnet:on')),limit+1);
+        verifyEqual(t,rig.rotations,-60);
+        verifyEqual(t,rig.colors(1:2),{'empty','red'});
+        verifyEqual(t,rig.arm_position,'up');
+    end
+end
+
+function testMissingAlignmentAndFinalLayoutRecover(t)
+    [ex,rig,~] = fixture(); initial = rig.colors;
+    rig.omitted_slot_by_capture = [2 0 0 2];
+    report = ex.execute_solution(struct('steps',[]),initial,initial);
+    verifyEqual(t,report.final_slot_colors,initial);
+    verifyEqual(t,rig.captures,5);
+    verifyEmpty(t,rig.rotations);
+    verifyFalse(t,any(strcmp(rig.event_log,'arm:down')));
+end
+
+function testMissingDropUsesFreshFramesWithoutRepeatedMovement(t)
+    [ex,rig,cfg] = fixture();
+    cfg.execution_retries.pickup_retries = 0;
+    rig.omitted_slot_by_capture = [zeros(1,5) 1 1 1];
+    ex.perform_single_transfer(2,1,'red',0,[],rig.colors);
+    verifyEqual(t,rig.captures,9);
+    verifyEqual(t,nnz(strcmp(rig.event_log,'arm:down')),2);
+    verifyEqual(t,nnz(strcmp(rig.event_log,'magnet:off')),1);
+    verifyEqual(t,rig.rotations,[-60 60]);
+end
+
+function testMissingDropRecheckExhaustion(t)
+    for limit = [0 1 3]
+        [ex,rig,cfg] = fixture();
+        cfg.execution_retries.vision_rechecks = limit;
+        rig.omitted_slot_by_capture = [zeros(1,5) ones(1,limit+1)];
+        try
+            ex.perform_single_transfer(2,1,'red',0,[],rig.colors);
+            assertFail(t,'Expected vision rechecks to be exhausted.');
+        catch ME
+            assertEqual(t,ME.identifier,'VisionSystem:VerificationFailed');
+            verifySubstring(t,ME.message,sprintf('%d vision rechecks',limit));
+            verifySubstring(t,ME.message,'remained undetected');
+        end
+        verifyEqual(t,rig.captures,6+limit);
+        verifyEqual(t,nnz(strcmp(rig.event_log,'arm:down')),2);
+    end
+end
+
+function testMissedLandmarkDoesNotConsumePickupRetry(t)
+    [ex,rig,cfg] = fixture();
+    cfg.execution_retries.pickup_retries = 1;
+    rig.missed_pickups = 1;
+    rig.omitted_slot_by_capture = [0 0 3];
+    ex.perform_single_transfer(2,1,'red',0,[],rig.colors);
+    postchecks = find(strcmp(rig.event_log,'postcheck'));
+    verifyEqual(t,rig.event_log(postchecks(1):postchecks(2)),{'postcheck','capture','postcheck'});
+    verifyEqual(t,nnz(strcmp(rig.event_log,'magnet:on')),2);
+    verifyEqual(t,rig.colors(1:2),{'red','empty'});
+end
+
+function testUnexpectedPickupColorAndCameraFailureDoNotRetry(t)
+    [ex,rig,~] = fixture();
+    rig.reference_override_by_capture = {[],[],'blue'};
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],rig.colors), ...
+        'VisionSystem:VerificationFailed');
+    verifyEqual(t,rig.captures,3);
+    verifyEqual(t,nnz(strcmp(rig.event_log,'magnet:on')),1);
+
+    [ex,rig,~] = fixture();
+    rig.omitted_slot_by_capture = [0 0 3];
+    rig.fail_capture_number = 4;
+    verifyError(t,@() ex.perform_single_transfer(2,1,'red',0,[],rig.colors), ...
+        'AlignmentTest:Camera');
+    verifyEqual(t,nnz(strcmp(rig.event_log,'arm:down')),1);
+    verifyEqual(t,rig.rotations,-60);
+end
+
 function testFailedPostconditionDiscardsLearning(t)
     [ex,rig,cfg] = fixture(); rig.positive_error_deg = 4;
     rig.fail_drop_verification = true;

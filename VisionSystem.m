@@ -194,13 +194,16 @@ classdef VisionSystem < handle
                 nominal_offset_deg, obj.config.rotation_alignment, initial_acquisition, allow_recovery);
         end
 
-        function [is_verified, detected_at_zero, slot_colors, valid_washers] = verify_slot_at_zero(obj, frame, bg_frame, expected_color, context_label)
+        function [is_verified, detected_at_zero, slot_colors, valid_washers, mismatch] = verify_slot_at_zero(obj, frame, bg_frame, expected_color, context_label, report_mismatch)
             % VERIFY_SLOT_AT_ZERO Re-reads the board with CV and verifies that the
             % slot at 0° (slot 1) matches expected_color ('empty' after pickup, or
-            % the placed washer color after drop). Throws if verification fails.
+            % the placed washer color after drop). An executor can request the
+            % mismatch as data so it can distinguish a miss from a wrong color.
             if nargin < 5 || isempty(context_label)
                 context_label = 'CV verification';
             end
+            if nargin < 6, report_mismatch = false; end
+            mismatch = [];
 
             expected_clean = lower(strtrim(char(expected_color)));
             try
@@ -220,7 +223,7 @@ classdef VisionSystem < handle
                 if isscalar(reference_detections)
                     detected_angle = reference_detections.angle;
                 end
-                error('VisionSystem:VerificationFailed', ...
+                mismatch = MException('VisionSystem:VerificationFailed', ...
                     ['%s failed at 0 degrees. Slot expected "%s", but CV detected "%s". ' ...
                     'Slot %s. %d snapped to the reference slot. ' ...
                     'Observed snapped slots: %s. %s'], ...
@@ -229,6 +232,7 @@ classdef VisionSystem < handle
                     numel(reference_detections), ...
                     VisionSystem.describe_layout(slot_colors,obj.angles), ...
                     VisionSystem.describe_detections(valid_washers));
+                if ~report_mismatch, throw(mismatch); end
             else
                 fprintf('[CV VERIFICATION] %s verified at 0°: slot reads "%s" as expected.\n', ...
                     context_label, detected_at_zero);

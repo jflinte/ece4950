@@ -66,3 +66,5 @@ timestamp: "2026-10-29T17:28:03Z"
 - 2026-11-18T22:41:07Z: Issue #44 documented shared-offset recovery and configured average absolute alignment tolerance.
 
 - 2026-11-18T23:13:12Z: Document solve feedback and automatic board reread for issue #46
+
+- 2026-11-18T23:41:57Z: Document configurable washer pickup retries and vision rechecks for issue #48

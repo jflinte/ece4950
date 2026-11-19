@@ -67,6 +67,8 @@ classdef ConfigManager < handle
             'positive_bias_deg', 0, ...
             'negative_bias_deg', 0)
 
+        execution_retries = struct('pickup_retries', 2, 'vision_rechecks', 3)
+
         board_geometry = struct( ...
             'angles', [0, 60, 120, 180, 240, 300], ...
             'reference_axis_deg', 120, ...
@@ -98,6 +100,7 @@ classdef ConfigManager < handle
                 obj.merge_struct(struct('app_ui', config_input.app_ui, ...
                     'arm_thresholds', config_input.arm_thresholds, ...
                     'rotation_alignment', config_input.rotation_alignment, ...
+                    'execution_retries', config_input.execution_retries, ...
                     'hardware_timing', config_input.hardware_timing));
                 obj.config_file = config_input.config_file;
                 obj.execution_mode = config_input.execution_mode;
@@ -170,6 +173,25 @@ classdef ConfigManager < handle
             alignment = obj.rotation_alignment;
             if isfield(data, 'rotation_alignment')
                 alignment = ConfigManager.validate_rotation_alignment(data.rotation_alignment, alignment);
+            end
+            retries = obj.execution_retries;
+            if isfield(data, 'execution_retries')
+                source = data.execution_retries;
+                if ~isstruct(source) || ~isscalar(source)
+                    error('ConfigManager:InvalidExecutionRetries', ...
+                        'execution_retries must be a scalar object.');
+                end
+                for field = fieldnames(retries)'
+                    name = field{1};
+                    if ~isfield(source, name), continue; end
+                    count = source.(name);
+                    if ~isnumeric(count) || ~isreal(count) || ~isscalar(count) || ...
+                            ~isfinite(count) || count < 0 || count ~= fix(count)
+                        error('ConfigManager:InvalidExecutionRetries', ...
+                            'execution_retries.%s must be a finite nonnegative integer.', name);
+                    end
+                    retries.(name) = double(count);
+                end
             end
             ui = obj.app_ui;
             if isfield(data, 'app_ui')
@@ -339,6 +361,7 @@ classdef ConfigManager < handle
             end
 
             obj.app_ui = ui;
+            obj.execution_retries = retries;
             if isfield(data, 'board_geometry') && isstruct(data.board_geometry)
                 bg = data.board_geometry;
                 if isfield(bg, 'angles'), obj.board_geometry.angles = reshape(double(bg.angles), 1, []); end
