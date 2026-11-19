@@ -23,6 +23,9 @@ classdef AlignmentTestRig < handle
         acquisition_modes = []
         alignment_settings = struct('association_limit_deg',20,'tolerance_deg',2)
         fail_drop_verification = false
+        missed_pickups = 0
+        omitted_slot_by_capture = []
+        reference_override_by_capture = {}
         stuck = false
         correction_gain = 1
     end
@@ -35,6 +38,17 @@ classdef AlignmentTestRig < handle
             obj.event_log{end+1} = 'capture';
             frame = struct('colors',{obj.colors}, ...
                 'offset',obj.offset_deg+obj.camera_offset_deg,'id',obj.captures);
+            if obj.captures <= numel(obj.omitted_slot_by_capture)
+                slot = obj.omitted_slot_by_capture(obj.captures);
+                if slot ~= 0, frame.colors{slot} = 'empty'; end
+            end
+            if obj.captures <= numel(obj.reference_override_by_capture)
+                color = obj.reference_override_by_capture{obj.captures};
+                if ~isempty(color)
+                    slot = mod(-round(frame.offset/60),6)+1;
+                    frame.colors{slot} = color;
+                end
+            end
         end
         function rotate_board(obj, delta)
             if obj.fail_rotation || numel(obj.rotations)+1 == obj.fail_rotation_number
@@ -65,8 +79,12 @@ classdef AlignmentTestRig < handle
             angles = mod((0:5)*60+obj.offset_deg+180,360)-180;
             [~,slot] = min(abs(angles));
             if obj.is_magnet_on
+                if obj.missed_pickups > 0
+                    obj.missed_pickups = obj.missed_pickups - 1;
+                    return;
+                end
                 obj.held_washer = obj.colors{slot}; obj.colors{slot} = 'empty';
-            else
+            elseif ~strcmp(obj.held_washer,'empty')
                 obj.colors{slot} = obj.held_washer; obj.held_washer = 'empty';
             end
         end
@@ -86,12 +104,17 @@ classdef AlignmentTestRig < handle
             if m.valid, obj.event_log{end+1} = 'measure:valid';
             else, obj.event_log{end+1} = 'measure:invalid'; end
         end
-        function [ok,color,slots,washers] = verify_slot_at_zero(obj,frame,~,expected,~)
+        function [ok,color,slots,washers,mismatch] = verify_slot_at_zero(obj,frame,~,expected,~,report_mismatch)
             obj.event_log{end+1} = 'postcheck';
             [slots,washers] = obj.read_board(frame,[],true);
             color = slots{1}; ok = strcmp(color,expected);
-            if ~ok || (obj.fail_drop_verification && ~strcmp(expected,'empty'))
+            if obj.fail_drop_verification && ~strcmp(expected,'empty')
                 error('VisionSystem:VerificationFailed','Injected postcondition failure.');
+            end
+            mismatch = [];
+            if ~ok
+                mismatch = MException('VisionSystem:VerificationFailed','Reference reads "%s".',color);
+                if nargin < 6 || ~report_mismatch, throw(mismatch); end
             end
         end
         function [slots,washers,rejected,imgs] = read_board(~,frame,~,~)

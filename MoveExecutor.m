@@ -157,20 +157,26 @@ classdef MoveExecutor < handle
             % Final CV board read to confirm completed state
             final_context = sprintf('Final layout verification. Expected layout: %s', ...
                 VisionSystem.describe_layout(final_def_board,angles));
-            final_frame = obj.capture_phase_frame(final_context);
-            try
-                [final_slot_colors, final_valid_washers, ~, ~] = obj.vision_system.read_board(final_frame, bg_frame, true);
-            catch cause
-                MoveExecutor.rethrow_with_context(cause,final_context);
+            vision_limit = obj.config.execution_retries.vision_rechecks;
+            for rechecks = 0:vision_limit
+                final_frame = obj.capture_phase_frame(final_context);
+                try
+                    [final_slot_colors, final_valid_washers] = obj.vision_system.read_board(final_frame, bg_frame, true);
+                catch cause
+                    MoveExecutor.rethrow_with_context(cause,final_context);
+                end
+                obj.notify_frame_update(final_frame, final_valid_washers);
+                missing_washer = MoveExecutor.is_incomplete_layout(final_slot_colors, final_def_board);
+                if ~missing_washer, break; end
             end
-            obj.notify_frame_update(final_frame, final_valid_washers);
             if ~isequal(reshape(final_slot_colors,1,[]), final_def_board)
                 expected_angles = MoveExecutor.match_unique_colors( ...
                     final_valid_washers,final_def_board,angles);
                 error('MoveExecutor:FinalStateMismatch', ...
-                    '%s. Observed snapped slots: %s. %s', final_context, ...
+                    '%s. Observed snapped slots: %s. %s%s', final_context, ...
                     VisionSystem.describe_layout(final_slot_colors,angles), ...
-                    VisionSystem.describe_detections(final_valid_washers,expected_angles,true));
+                    VisionSystem.describe_detections(final_valid_washers,expected_angles,true), ...
+                    MoveExecutor.describe_vision_rechecks(rechecks,missing_washer));
             end
             obj.check_cancelled();
             exec_report = struct( ...
@@ -206,6 +212,7 @@ classdef MoveExecutor < handle
                 end
                 phys_board = circshift(reshape(slots,1,[]),-round(theta_offset/60));
             end
+            phys_board = reshape(phys_board,1,[]);
             if ~strcmp(phys_board{src_slot},washer_color) || ...
                     ~strcmp(phys_board{dst_slot},'empty') || src_slot == dst_slot
                 error('MoveExecutor:InvalidTransfer', ...
@@ -226,17 +233,36 @@ classdef MoveExecutor < handle
                 phys_board, theta_offset, rot_to_pickup, bg_frame, candidate, false, ...
                 sprintf('%s pickup alignment for "%s"',step_label,washer_color));
 
-            % 2. Pick up washer at 0°
-            obj.check_cancelled();
-            obj.board_controller.move_arm('down');
-            obj.check_cancelled();
-            obj.board_controller.activate_magnet('on');
-            obj.check_cancelled();
-            obj.board_controller.move_arm('up');
-            obj.check_cancelled();
-            % 3. Verify 0° slot now reads 'empty'
-            obj.verify_transfer_slot(bg_frame,'empty',step_label,sprintf('Pickup of "%s"',washer_color));
-            phys_board{src_slot} = 'empty';
+            % 2-3. Only a washer confirmed on the source slot can authorize a retry.
+            after_pickup = phys_board;
+            after_pickup{src_slot} = 'empty';
+            pickup_limit = obj.config.execution_retries.pickup_retries;
+            for retries = 0:pickup_limit
+                if retries > 0
+                    [theta_offset, candidate] = obj.rotate_and_align( ...
+                        phys_board, theta_offset, 0, bg_frame, candidate, false, ...
+                        sprintf('%s pickup retry %d alignment for "%s"',step_label,retries,washer_color));
+                    obj.check_cancelled();
+                    obj.board_controller.activate_magnet('off');
+                end
+                obj.check_cancelled();
+                obj.board_controller.move_arm('down');
+                obj.check_cancelled();
+                obj.board_controller.activate_magnet('on');
+                obj.check_cancelled();
+                obj.board_controller.move_arm('up');
+                obj.check_cancelled();
+                shift = round(theta_offset/60);
+                picked_up = obj.verify_transfer_slot(bg_frame,circshift(after_pickup,shift), ...
+                    step_label,sprintf('Pickup of "%s"',washer_color),circshift(phys_board,shift));
+                if picked_up, break; end
+            end
+            if ~picked_up
+                error('MoveExecutor:PickupFailed', ...
+                    '%s. Pickup of "%s" failed after %d pickup retries. The washer was still detected at 0 degrees.', ...
+                    step_label,washer_color,retries);
+            end
+            phys_board = after_pickup;
 
             % 4. Rotate destination slot to 0°
             dst_world_ang = mod((dst_slot - 1) * 60 + theta_offset, 360);
@@ -256,7 +282,9 @@ classdef MoveExecutor < handle
             obj.board_controller.move_arm('up');
             obj.check_cancelled();
             % 6. Verify 0° slot now reads washer_color
-            obj.verify_transfer_slot(bg_frame,washer_color,step_label,sprintf('Drop-off of "%s"',washer_color));
+            phys_board{dst_slot} = washer_color;
+            obj.verify_transfer_slot(bg_frame,circshift(phys_board,round(theta_offset/60)), ...
+                step_label,sprintf('Drop-off of "%s"',washer_color));
             % A controller can explicitly simulate while sharing a live config.
             % Its synthetic observations must not alter that hardware calibration,
             % even in memory. Normal simulation configs may still learn in memory.
@@ -350,20 +378,26 @@ classdef MoveExecutor < handle
             if nargin < 6, phase = 'Board alignment'; end
             if nargin < 7, allow_recovery = false; end
             context = sprintf('%s. %s',phase,MoveExecutor.describe_expected_alignment(phys_board,theta_offset));
-            frame = obj.capture_phase_frame(context);
-            try
-                measurement = obj.vision_system.measure_alignment( ...
-                    frame,bg_frame,phys_board,theta_offset,initial_acquisition,allow_recovery);
-            catch cause
-                MoveExecutor.rethrow_with_context(cause,context);
+            vision_limit = obj.config.execution_retries.vision_rechecks;
+            for rechecks = 0:vision_limit
+                frame = obj.capture_phase_frame(context);
+                try
+                    measurement = obj.vision_system.measure_alignment( ...
+                        frame,bg_frame,phys_board,theta_offset,initial_acquisition,allow_recovery);
+                catch cause
+                    MoveExecutor.rethrow_with_context(cause,context);
+                end
+                obj.check_cancelled();
+                valid_washers = [];
+                if isfield(measurement,'valid_washers')
+                    valid_washers = measurement.valid_washers;
+                end
+                obj.notify_frame_update(frame, valid_washers);
+                obj.alignment_checks = obj.alignment_checks + 1;
+                missing_washer = ~measurement.valid && ...
+                    MoveExecutor.has_detection_shortfall(valid_washers,phys_board);
+                if ~missing_washer, break; end
             end
-            obj.check_cancelled();
-            valid_washers = [];
-            if isfield(measurement,'valid_washers')
-                valid_washers = measurement.valid_washers;
-            end
-            obj.notify_frame_update(frame, valid_washers);
-            obj.alignment_checks = obj.alignment_checks + 1;
             if ~measurement.valid
                 settings = obj.config.rotation_alignment;
                 association = sprintf('at most %.3f degrees',settings.association_limit_deg);
@@ -372,9 +406,10 @@ classdef MoveExecutor < handle
                 end
                 error('MoveExecutor:AlignmentUnobservable', ...
                     ['%s. Cannot verify board alignment. %s Alignment tolerance %.3f degrees, ' ...
-                    'association limit %s. %s'], ...
+                    'association limit %s. %s%s'], ...
                     context,measurement.reason,settings.tolerance_deg,association, ...
-                    MoveExecutor.describe_measured_alignment(measurement));
+                    MoveExecutor.describe_measured_alignment(measurement), ...
+                    MoveExecutor.describe_vision_rechecks(rechecks,missing_washer));
             end
         end
 
@@ -400,17 +435,42 @@ classdef MoveExecutor < handle
     end
 
     methods (Access = private)
-        function verify_transfer_slot(obj, bg_frame, expected_color, step_label, action)
+        function verified = verify_transfer_slot(obj, bg_frame, expected_layout, step_label, action, before_pickup)
+            if nargin < 6, before_pickup = {}; end
             context = sprintf('%s, %s verification. Expected "%s" at reference angle 0.000 degrees', ...
-                step_label,action,expected_color);
-            frame = obj.capture_phase_frame(context);
-            try
-                [~, ~, ~, washers] = obj.vision_system.verify_slot_at_zero( ...
-                    frame,bg_frame,expected_color,action);
-            catch cause
-                MoveExecutor.rethrow_with_context(cause,context);
+                step_label,action,expected_layout{1});
+            vision_limit = obj.config.execution_retries.vision_rechecks;
+            for rechecks = 0:vision_limit
+                frame = obj.capture_phase_frame(context);
+                try
+                    [~, ~, observed, washers, mismatch] = obj.vision_system.verify_slot_at_zero( ...
+                        frame,bg_frame,expected_layout{1},action,true);
+                catch cause
+                    MoveExecutor.rethrow_with_context(cause,context);
+                end
+                obj.notify_frame_update(frame,washers);
+                observed = reshape(observed,1,[]);
+                if isequal(observed,expected_layout)
+                    verified = true;
+                    return;
+                end
+                if isequal(observed,before_pickup) && ...
+                        (~isstruct(washers) || nnz([washers.snapped_angle] == 0) == 1)
+                    verified = false;
+                    return;
+                end
+                missing_washer = MoveExecutor.is_incomplete_layout(observed,expected_layout) || ...
+                    (~isempty(before_pickup) && MoveExecutor.is_incomplete_layout(observed,before_pickup));
+                if ~missing_washer, break; end
             end
-            obj.notify_frame_update(frame,washers);
+            angles = (0:5)*60;
+            detail = sprintf('Expected layout: %s. Observed snapped slots: %s. %s', ...
+                VisionSystem.describe_layout(expected_layout,angles), ...
+                VisionSystem.describe_layout(observed,angles), ...
+                VisionSystem.describe_detections(washers));
+            if ~isempty(mismatch), detail = mismatch.message; end
+            error('VisionSystem:VerificationFailed','%s. %s%s',context,detail, ...
+                MoveExecutor.describe_vision_rechecks(rechecks,missing_washer));
         end
 
         function frame = capture_phase_frame(obj, context)
@@ -426,6 +486,37 @@ classdef MoveExecutor < handle
     end
 
     methods (Static, Access = private)
+        function missing = is_incomplete_layout(observed, expected)
+            observed = reshape(observed,1,[]);
+            absent = strcmp(observed,'empty');
+            matches = strcmp(observed,expected);
+            missing = all(absent | matches) && any(absent & ~matches);
+        end
+
+        function missing = has_detection_shortfall(washers, expected)
+            expected = expected(~strcmp(expected,'empty'));
+            missing = false;
+            if ~isstruct(washers) || ~isfield(washers,'color_name') || ...
+                    numel(washers) >= numel(expected)
+                return;
+            end
+            for color = {washers.color_name}
+                index = find(strcmp(expected,color{1}),1);
+                if isempty(index), return; end
+                expected(index) = [];
+            end
+            missing = true;
+        end
+
+        function detail = describe_vision_rechecks(rechecks, missing_washer)
+            detail = '';
+            if missing_washer
+                detail = sprintf(' An expected washer remained undetected after %d vision rechecks.',rechecks);
+            elseif rechecks > 0
+                detail = sprintf(' The check failed after %d vision rechecks.',rechecks);
+            end
+        end
+
         function expected_angles = match_unique_colors(washers, colors, angles)
             expected_angles = nan(1,numel(washers));
             if ~isstruct(washers) || ~isfield(washers,'color_name')

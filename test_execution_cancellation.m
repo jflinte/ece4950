@@ -39,6 +39,27 @@ function test_execution_cancellation
     caught = '';
     try, ex.execute_solution(res,initial,desired); catch ME, caught = ME.identifier; end
     assert(strcmp(caught,'MoveExecutor:Cancelled') && isequal(rig.event_log,stopped_events));
+    for retry_case = 1:2
+        rig = CancellationTestRig();
+        ex = MoveExecutor(rig,rig,[],ConfigManager(struct()));
+        if retry_case == 1
+            % Cancel during the fresh pose check before restoring the magnet.
+            rig.missed_pickups = 1;
+        else
+            % Cancel during the first fresh-frame check for a missed detection.
+            rig.omitted_slot_by_capture = [0 0 3];
+        end
+        rig.boundary_callback = @cancelOnFourthCapture;
+        caught = '';
+        try
+            ex.perform_single_transfer(2,1,'red',0,[],rig.colors);
+        catch ME
+            caught = ME.identifier;
+        end
+        assert(strcmp(caught,'MoveExecutor:Cancelled') && isequal(rig.event_log,stopped_events));
+        assert(rig.captures == 4 && nnz(strcmp(rig.event_log,'arm:down')) == 1);
+        assert(rig.is_magnet_on && isequal(rig.rotations,-60));
+    end
     % Hardware-mode bias persistence is blocked after post-drop cancellation.
     cfg = ConfigManager(struct()); cfg.simulation = false;
     calibration = [tempname,'.json'];
@@ -75,6 +96,12 @@ function test_execution_cancellation
     function cancelAtDrop(varargin)
         if ~rig.is_magnet_on && strcmp(rig.event_log{end},'postcheck')
             ex.request_cancel();
+        end
+    end
+    function cancelOnFourthCapture(operation)
+        if strcmp(operation,'capture') && rig.captures == 4
+            ex.request_cancel();
+            stopped_events = rig.event_log;
         end
     end
     function write_parameter(block,~)

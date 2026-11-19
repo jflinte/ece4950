@@ -1,4 +1,8 @@
 {
+  "execution_retries": {
+    "pickup_retries": 2,
+    "vision_rechecks": 3
+  },
   "rotation_alignment": {
     "tolerance_deg": 7,
     "association_limit_deg": 20,

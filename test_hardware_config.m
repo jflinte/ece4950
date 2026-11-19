@@ -6,6 +6,21 @@ function test_hardware_config()
     default_timing = struct('rotate_board_ms', 300, 'move_arm_ms', 300, ...
         'activate_magnet_ms', 300);
     assert(isequal(cfg.hardware_timing, default_timing));
+    default_retries = struct('pickup_retries',2,'vision_rechecks',3);
+    assert(isequal(cfg.execution_retries,default_retries));
+    override = ConfigManager(struct('execution_retries',struct('pickup_retries',0)));
+    assert(override.execution_retries.pickup_retries == 0);
+    assert(override.execution_retries.vision_rechecks == 3);
+    copied_override = ConfigManager(override);
+    assert(isequal(copied_override.execution_retries,override.execution_retries));
+    for field = fieldnames(default_retries)'
+        for value = {-1, 0.5, Inf, NaN, true, '2', [1 2], 1i, []}
+            input = struct('execution_retries',struct(field{1},value{1}));
+            assert_error(@() ConfigManager(input),'ConfigManager:InvalidExecutionRetries');
+        end
+    end
+    assert_error(@() ConfigManager(struct('execution_retries',[])), ...
+        'ConfigManager:InvalidExecutionRetries');
 
     for path = {'configs/app/config_main.json', 'configs/app/config_simulation.json'}
         raw = jsondecode(fileread(path{1}));
@@ -24,6 +39,8 @@ function test_hardware_config()
                 isfinite(value) && value >= 0);
         end
         loaded = ConfigManager(path{1});
+        assert(isequal(loaded.execution_retries,default_retries));
+        assert(isequal(loaded.execution_retries,raw.execution_retries));
         assert(isequal(loaded.arm_thresholds, raw.arm_thresholds));
         expected_timing = raw.hardware_timing;
         if ~isfield(expected_timing, 'activate_magnet_ms')
