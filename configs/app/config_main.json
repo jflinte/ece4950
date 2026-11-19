@@ -10,8 +10,8 @@
     "max_correction_deg": 10,
     "learning_rate": 0.2,
     "compensation_bound_deg": 10,
-    "positive_bias_deg": 0.6360848178483699,
-    "negative_bias_deg": -0.834080111940843
+    "positive_bias_deg": 0.36068868944139887,
+    "negative_bias_deg": -0.90613104508287412
   },
   "app_ui": {
     "enable_background_capture": true,
@@ -84,9 +84,9 @@
     "down_deg": 105
   },
   "hardware_timing": {
-    "rotate_board_ms": 800,
-    "move_arm_ms": 1000,
-    "activate_magnet_ms": 1100
+    "rotate_board_ms": 700,
+    "move_arm_ms": 800,
+    "activate_magnet_ms": 800
   },
   "simulation_timing": {
     "rotate_board_ms": 500,
